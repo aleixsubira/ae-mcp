@@ -687,3 +687,98 @@ export function generateGetDropdownItems(params: {
 
   return script;
 }
+
+/**
+ * set_expressions — poner la MISMA regla en muchas capas de muchas comps, en una
+ * llamada, y devolver lo que habia antes.
+ *
+ * ⚠️ POR QUE HACE FALTA. `set_expression` es de una en una. Arreglar el enganche
+ * del texto son doce capas repartidas por doce comps: con la herramienta de una
+ * en una son doce llamadas a ciegas, sin ver el conjunto, y sin nada que decir
+ * como estaba cada una antes por si hay que volver. Aleix, 09/09: «hazlas, no las
+ * descubras luego cuando ya has hecho una por una».
+ *
+ * ⚠️ DEVUELVE LA EXPRESION ANTERIOR de cada propiedad. Es lo que hace la
+ * operacion reversible: sin eso, tocar doce masters cerrados no tiene vuelta
+ * atras salvo deshacer a mano.
+ *
+ * ⚠️ NO PARA EN EL PRIMER FALLO. Si una capa no existe o el nombre cambio, esa
+ * entrada sale con su error y las demas se aplican igual. Parar a la mitad deja
+ * el proyecto en un estado que no es ni el de antes ni el de despues.
+ *
+ * Todo va en UN SOLO grupo de deshacer, asi que en After Effects es un unico
+ * paso de Deshacer, no doce.
+ */
+export function generateSetExpressions(params: {
+  edits: Array<{
+    compId?: number;
+    compName?: string;
+    layerIndex?: number;
+    layerName?: string;
+    property: string;
+    expression: string;
+  }>;
+}): string {
+  let script = '';
+  script += generateProjectCheck();
+
+  script += 'function __comp(id, nombre) {\n';
+  script += '  var it, i;\n';
+  script += '  for (i = 1; i <= app.project.numItems; i++) {\n';
+  script += '    it = app.project.item(i);\n';
+  script += '    if (!(it.numLayers !== undefined)) { continue; }\n';
+  script += '    if (id !== null && it.id === id) { return it; }\n';
+  script += '    if (id === null && nombre !== null && it.name === nombre) { return it; }\n';
+  script += '  }\n';
+  script += '  return null;\n';
+  script += '}\n';
+
+  // La ruta se resuelve igual que en set_expression: tramos separados por "/",
+  // el primero puede ser Effects o un grupo de Transform.
+  script += 'function __prop(layer, ruta) {\n';
+  script += '  var partes = ruta.split("/"), p = layer, i;\n';
+  script += '  for (i = 0; i < partes.length; i++) {\n';
+  script += '    if (partes[i] === "") { continue; }\n';
+  script += '    if (partes[i] === "Effects") { p = layer.property("ADBE Effect Parade"); }\n';
+  script += '    else if (partes[i] === "Transform" && i === 0) { p = layer.property("ADBE Transform Group"); }\n';
+  script += '    else { p = p.property(partes[i]); }\n';
+  script += '    if (!p) { return null; }\n';
+  script += '  }\n';
+  script += '  return p;\n';
+  script += '}\n';
+
+  script += 'var __out = [];\n';
+
+  for (const e of params.edits) {
+    const id = typeof e.compId === 'number' ? String(e.compId) : 'null';
+    const cn = e.compName ? '"' + escapeString(e.compName) + '"' : 'null';
+    const li = typeof e.layerIndex === 'number' ? String(e.layerIndex) : 'null';
+    const ln = e.layerName ? '"' + escapeString(e.layerName) + '"' : 'null';
+    script += '(function(){\n';
+    script += '  var fila = { comp: ' + (e.compName ? cn : id) + ', capa: ' + (e.layerName ? ln : li) + ', propiedad: "' + escapeString(e.property) + '" };\n';
+    script += '  try {\n';
+    script += '    var c = __comp(' + id + ', ' + cn + ');\n';
+    script += '    if (!c) { throw new Error("no encuentro la composicion"); }\n';
+    script += '    var L = ' + (e.layerName ? 'c.layer(' + ln + ')' : 'c.layer(' + li + ')') + ';\n';
+    script += '    if (!L) { throw new Error("no encuentro la capa"); }\n';
+    script += '    var p = __prop(L, "' + escapeString(e.property) + '");\n';
+    script += '    if (!p) { throw new Error("no encuentro la propiedad"); }\n';
+    script += '    fila.antes = p.expressionEnabled ? p.expression : null;\n';
+    script += '    p.expression = "' + escapeString(e.expression) + '";\n';
+    script += '    fila.ok = p.expressionEnabled;\n';
+    script += '  } catch (err) { fila.ok = false; fila.error = String(err.message ? err.message : err); }\n';
+    script += '  __out.push(fila);\n';
+    script += '})();\n';
+  }
+
+  script += 'var __bien = 0, __mal = 0, __i;\n';
+  script += 'for (__i = 0; __i < __out.length; __i++) { if (__out[__i].ok) { __bien++; } else { __mal++; } }\n';
+
+  script += generateResultObject({
+    aplicadas: '__bien',
+    fallidas: '__mal',
+    detalle: '__out'
+  });
+
+  return wrapInUndoGroup(script, 'Set Expressions');
+}

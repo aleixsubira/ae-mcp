@@ -533,6 +533,64 @@ const TOOLS = [
     generator: generators.generateDeleteLayer
   },
   {
+    name: 'add_mask',
+    description: 'Add an ellipse or rectangle mask to a layer, still or animated, as an ordinary After Effects mask (Mask Path, Mask Feather, Mask Opacity, Mask Expansion) that a person can retouch by hand. Coordinates are layer space (before the layer transform); for a comp-sized layer that is not moved or scaled they equal comp coordinates. keys animate it: each key may set center, size, feather, opacity and expansion at a time; what a key leaves out keeps the previous key value. ease: linear (default), ease (easy ease) or hold. Use it to show a layer only inside a soft moving circle, or to erase part of it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        layerIndex: { type: 'number' },
+        layerName: { type: 'string' },
+        name: { type: 'string', description: 'Mask name' },
+        shape: { type: 'string', enum: ['ellipse', 'rect'], description: 'Default ellipse' },
+        center: { type: 'array', items: { type: 'number' }, description: '[x, y] in layer pixels. Default: layer centre' },
+        size: { type: 'array', items: { type: 'number' }, description: '[width, height] in pixels. Default: half the layer' },
+        feather: { type: 'number', description: 'Mask feather in pixels (same on x and y)' },
+        opacity: { type: 'number', description: 'Mask opacity 0..100' },
+        expansion: { type: 'number', description: 'Mask expansion in pixels' },
+        mode: { type: 'string', enum: ['add', 'subtract', 'intersect', 'lighten', 'darken', 'difference', 'none'], description: 'Default add' },
+        inverted: { type: 'boolean' },
+        keys: {
+          type: 'array',
+          description: 'Keyframes, in comp seconds.',
+          items: {
+            type: 'object',
+            properties: {
+              time: { type: 'number' },
+              center: { type: 'array', items: { type: 'number' } },
+              size: { type: 'array', items: { type: 'number' } },
+              feather: { type: 'number' },
+              opacity: { type: 'number' },
+              expansion: { type: 'number' },
+              ease: { type: 'string', enum: ['linear', 'ease', 'hold'] }
+            },
+            required: ['time']
+          }
+        }
+      }
+    },
+    generator: generators.generateAddMask
+  },
+  {
+    name: 'set_track_matte',
+    description: 'Make one layer the track matte of another (After Effects 23 or newer, Layer.setTrackMatte; the matte can be anywhere in the stack). type alpha, alpha_inverted, luma or luma_inverted; none removes it. The matte layer is switched off (its eye) unless hideMatte is false, as After Effects does by hand.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        layerIndex: { type: 'number', description: 'Layer that gets the matte' },
+        layerName: { type: 'string', description: 'Layer that gets the matte' },
+        matteLayerIndex: { type: 'number' },
+        matteLayerName: { type: 'string' },
+        type: { type: 'string', enum: ['alpha', 'alpha_inverted', 'luma', 'luma_inverted', 'none'] },
+        hideMatte: { type: 'boolean' }
+      }
+    },
+    generator: generators.generateSetTrackMatte
+  },
+  {
     name: 'list_layers',
     description: 'List all layers in a composition',
     inputSchema: {
@@ -851,6 +909,59 @@ const TOOLS = [
       required: ['property', 'expression']
     },
     generator: generators.generateSetExpression
+  },
+  {
+    name: 'set_expressions',
+    description: 'Set the SAME rule on many properties across many compositions in ONE call, and return what each one had before. set_expression is one property per call: repairing a rule that lives in a dozen layers spread over a dozen comps then means a dozen blind calls, with nothing recording the previous state. This returns the previous expression of every property, which is what makes the change reversible, does NOT stop at the first failure (a missing layer is reported in its own row and the rest still apply), and puts everything in a SINGLE undo group, so it is one Undo in After Effects, not a dozen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          description: 'One entry per property to write.',
+          items: {
+            type: 'object',
+            properties: {
+              compId: { type: 'number', description: 'Composition ID. Preferred over compName: two comps can share a name.' },
+              compName: { type: 'string', description: 'Composition name, when the ID is not at hand.' },
+              layerIndex: { type: 'number', description: 'Layer index, 1-based.' },
+              layerName: { type: 'string', description: 'Layer name. Takes precedence over layerIndex.' },
+              property: { type: 'string', description: 'Property path, same form as set_expression, e.g. "Transform/Position" or "Effects/Contenido · Zoom/Slider".' },
+              expression: { type: 'string', description: 'The expression to write.' }
+            },
+            required: ['property', 'expression']
+          }
+        }
+      },
+      required: ['edits']
+    },
+    generator: generators.generateSetExpressions
+  },
+  {
+    name: 'measure_source_rect',
+    description: 'Measure what a layer actually occupies at given times, with full precision, for several layers and times in one call. sourceRectAtTime(t, false), so no effect extension. Needed because a text rig links one block to the one above it by adding sourceRectAtTime(t).height minus a constant, and that constant is the height of that layer at rest: it has to be measured, and the decimals matter. dump_comp_report gives a rect, but rounded and at whatever time the dump sampled, not at the time the expression asks for. Read-only: changes nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        medidas: {
+          type: 'array',
+          description: 'One entry per layer to measure.',
+          items: {
+            type: 'object',
+            properties: {
+              compId: { type: 'number', description: 'Composition ID.' },
+              compName: { type: 'string', description: 'Composition name, when the ID is not at hand.' },
+              layerIndex: { type: 'number', description: 'Layer index, 1-based.' },
+              layerName: { type: 'string', description: 'Layer name. Takes precedence over layerIndex.' },
+              times: { type: 'array', items: { type: 'number' }, description: 'Times in seconds.' }
+            },
+            required: ['times']
+          }
+        }
+      },
+      required: ['medidas']
+    },
+    generator: generators.generateMeasureSourceRect
   },
   {
     name: 'get_expression',

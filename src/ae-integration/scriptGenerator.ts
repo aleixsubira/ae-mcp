@@ -48,8 +48,15 @@ export {
   generateReplaceLayerSource,
   generateDeleteLayer,
   generateListLayers,
-  generateGetLayerInfo
+  generateGetLayerInfo,
+  generateMeasureSourceRect
 } from './generators/layerGenerators.js';
+
+// Mask and matte generators
+export {
+  generateAddMask,
+  generateSetTrackMatte
+} from './generators/maskGenerators.js';
 
 // Keyframe generators
 export {
@@ -71,6 +78,7 @@ export {
 // Expression generators
 export {
   generateSetExpression,
+  generateSetExpressions,
   generateGetExpression,
   generateRemoveExpression,
   generateEnableExpression,

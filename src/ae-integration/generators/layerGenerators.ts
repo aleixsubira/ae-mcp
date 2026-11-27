@@ -870,3 +870,75 @@ export function generateReorderLayer(params: {
 
   return wrapInUndoGroup(script, 'Reorder Layer');
 }
+
+/**
+ * measure_source_rect — el rectangulo que ocupa de verdad una capa, en un
+ * instante, con todos sus decimales.
+ *
+ * ⚠️ POR QUE HACE FALTA, y es la razon de escribirla antes de tocar nada. El
+ * enganche del texto es una expresion que suma `sourceRectAtTime(t).height`
+ * menos una constante: la altura de esa capa EN REPOSO. Esa constante hay que
+ * medirla, y no habia con que. `dump_comp_report` da un `rect`, pero redondeado
+ * y en el instante que le toque al volcado, no en el que pide la expresion.
+ *
+ * Y el decimal importa: en `M02_Productos_AW` la constante es
+ * 278.015963375568, y su comentario dice por que, «con 278 redondo el bloque se
+ * movia 0,016 px y ensuciaba la comparacion de renders».
+ *
+ * Mide varias capas y varios instantes de una vez, porque una constante mal
+ * medida desplaza el bloque entero y hay que poder compararlas de golpe.
+ */
+export function generateMeasureSourceRect(params: {
+  medidas: Array<{
+    compId?: number;
+    compName?: string;
+    layerIndex?: number;
+    layerName?: string;
+    times: number[];
+  }>;
+}): string {
+  let script = '';
+  script += generateProjectCheck();
+
+  script += 'function __comp(id, nombre) {\n';
+  script += '  var it, i;\n';
+  script += '  for (i = 1; i <= app.project.numItems; i++) {\n';
+  script += '    it = app.project.item(i);\n';
+  script += '    if (!(it.numLayers !== undefined)) { continue; }\n';
+  script += '    if (id !== null && it.id === id) { return it; }\n';
+  script += '    if (id === null && nombre !== null && it.name === nombre) { return it; }\n';
+  script += '  }\n';
+  script += '  return null;\n';
+  script += '}\n';
+
+  script += 'var __out = [];\n';
+
+  for (const m of params.medidas) {
+    const id = typeof m.compId === 'number' ? String(m.compId) : 'null';
+    const cn = m.compName ? '"' + escapeString(m.compName) + '"' : 'null';
+    const li = typeof m.layerIndex === 'number' ? String(m.layerIndex) : 'null';
+    const ln = m.layerName ? '"' + escapeString(m.layerName) + '"' : 'null';
+    const ts = '[' + (m.times || []).map(t => String(t)).join(',') + ']';
+    script += '(function(){\n';
+    script += '  var fila = { comp: ' + (m.compName ? cn : id) + ', capa: ' + (m.layerName ? ln : li) + ', en: [] };\n';
+    script += '  try {\n';
+    script += '    var c = __comp(' + id + ', ' + cn + ');\n';
+    script += '    if (!c) { throw new Error("no encuentro la composicion"); }\n';
+    script += '    var L = ' + (m.layerName ? 'c.layer(' + ln + ')' : 'c.layer(' + li + ')') + ';\n';
+    script += '    if (!L) { throw new Error("no encuentro la capa"); }\n';
+    script += '    var ts = ' + ts + ', i, r;\n';
+    script += '    for (i = 0; i < ts.length; i++) {\n';
+    // ⚠️ `false` a proposito: sin extension de efectos, que es lo que mide el
+    // rig de texto. Con `true` el rectangulo crece con cualquier resplandor.
+    script += '      r = L.sourceRectAtTime(ts[i], false);\n';
+    script += '      fila.en.push({ t: ts[i], ancho: r.width, alto: r.height, izq: r.left, arriba: r.top });\n';
+    script += '    }\n';
+    script += '    fila.ok = true;\n';
+    script += '  } catch (err) { fila.ok = false; fila.error = String(err.message ? err.message : err); }\n';
+    script += '  __out.push(fila);\n';
+    script += '})();\n';
+  }
+
+  script += generateResultObject({ medidas: '__out' });
+  return script;
+}
