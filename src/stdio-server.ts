@@ -591,6 +591,35 @@ const TOOLS = [
     generator: generators.generateSetTrackMatte
   },
   {
+    name: 'set_keyframes',
+    description: 'Set MANY keyframes on one property in ONE call (one Undo step), as ordinary keyframes a person can retouch. set_keyframe is one key per call: a curve copied frame by frame from a reference is dozens of calls. Property: same names as set_keyframe ("opacity", "position", "scale") or a path like "Effects/Exposure/Exposure". keys: { time (comp seconds), value, ease: linear (default) | ease | hold }. replace: true removes the existing keys of that property first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        layerIndex: { type: 'number' },
+        layerName: { type: 'string' },
+        property: { type: 'string' },
+        keys: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              time: { type: 'number' },
+              value: { description: 'Number or array of numbers' },
+              ease: { type: 'string', enum: ['linear', 'ease', 'hold'] }
+            },
+            required: ['time', 'value']
+          }
+        },
+        replace: { type: 'boolean' }
+      },
+      required: ['property', 'keys']
+    },
+    generator: generators.generateSetKeyframes
+  },
+  {
     name: 'list_layers',
     description: 'List all layers in a composition',
     inputSchema: {

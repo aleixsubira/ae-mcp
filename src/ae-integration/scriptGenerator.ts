@@ -55,7 +55,8 @@ export {
 // Mask and matte generators
 export {
   generateAddMask,
-  generateSetTrackMatte
+  generateSetTrackMatte,
+  generateSetKeyframes
 } from './generators/maskGenerators.js';
 
 // Keyframe generators

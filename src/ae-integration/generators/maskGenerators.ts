@@ -22,7 +22,9 @@ import {
   generateCompAccess,
   generateLayerAccess,
   wrapInUndoGroup,
-  generateResultObject
+  generateResultObject,
+  generatePropertyAccess,
+  formatKeyframeValue
 } from './helpers.js';
 
 type MaskKey = {
@@ -206,4 +208,59 @@ export function generateSetTrackMatte(params: {
     matteHidden: 'mate.enabled === false'
   });
   return wrapInUndoGroup(script, 'Set Track Matte');
+}
+
+/**
+ * set_keyframes: muchas claves de una propiedad en una sola llamada.
+ *
+ * ⚠️ POR QUE HACE FALTA. El estrobo del preset 3 del show de PwC (27/11/2026)
+ * copia la curva de brillo de una referencia fotograma a fotograma: decenas de
+ * claves de opacidad y de exposicion por capa. Con set_keyframe es una llamada
+ * por clave. Aqui van todas juntas, en un solo paso de Deshacer, y quedan como
+ * claves normales que se retocan a mano.
+ */
+export function generateSetKeyframes(params: {
+  compId?: number;
+  compName?: string;
+  layerIndex?: number;
+  layerName?: string;
+  property: string;
+  keys: Array<{ time: number; value: number | number[]; ease?: 'linear' | 'ease' | 'hold' }>;
+  replace?: boolean;
+}): string {
+  const keys = Array.isArray(params.keys) ? params.keys : [];
+  let script = '';
+  script += generateProjectCheck();
+  script += generateCompAccess(params.compId, params.compName);
+  script += generateLayerAccess('comp', params.layerIndex, params.layerName);
+  script += generatePropertyAccess('layer', params.property);
+  script += 'if (!prop.canVaryOverTime) { throw new Error("Property cannot have keyframes: ' + escapeString(params.property) + '"); }\n';
+  if (params.replace) {
+    script += 'while (prop.numKeys > 0) { prop.removeKey(prop.numKeys); }\n';
+  }
+  const times = keys.map((k) => String(Number(k.time)));
+  const values = keys.map((k) => formatKeyframeValue(k.value as any));
+  script += 'var __t = [' + times.join(', ') + '];\n';
+  script += 'var __v = [' + values.join(', ') + '];\n';
+  script += 'var __e = [' + keys.map((k) => '"' + (k.ease === 'ease' ? 'ease' : k.ease === 'hold' ? 'hold' : 'linear') + '"').join(', ') + '];\n';
+  script += 'prop.setValuesAtTimes(__t, __v);\n';
+  script += 'for (var i = 0; i < __t.length; i++) {\n';
+  script += '  var ki = prop.nearestKeyIndex(__t[i]);\n';
+  script += '  if (__e[i] === "hold") { prop.setInterpolationTypeAtKey(ki, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD); }\n';
+  script += '  else if (__e[i] === "ease") {\n';
+  script += '    prop.setInterpolationTypeAtKey(ki, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.BEZIER);\n';
+  script += '    var d = prop.propertyValueType === PropertyValueType.TwoD || prop.propertyValueType === PropertyValueType.TwoD_SPATIAL ? 2 : (prop.propertyValueType === PropertyValueType.ThreeD || prop.propertyValueType === PropertyValueType.ThreeD_SPATIAL ? 3 : 1);\n';
+  script += '    var ee = []; for (var j = 0; j < d; j++) { ee.push(new KeyframeEase(0, 33.33)); }\n';
+  script += '    if (prop.isSpatial) { ee = [new KeyframeEase(0, 33.33)]; }\n';
+  script += '    prop.setTemporalEaseAtKey(ki, ee, ee);\n';
+  script += '  }\n';
+  script += '  else { prop.setInterpolationTypeAtKey(ki, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.LINEAR); }\n';
+  script += '}\n';
+  script += generateResultObject({
+    success: 'true',
+    layer: 'layer.name',
+    property: '"' + escapeString(params.property) + '"',
+    keys: 'prop.numKeys'
+  });
+  return wrapInUndoGroup(script, 'Set Keyframes');
 }
