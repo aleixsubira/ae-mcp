@@ -264,3 +264,95 @@ export function generateSetKeyframes(params: {
   });
   return wrapInUndoGroup(script, 'Set Keyframes');
 }
+
+/**
+ * add_layers: muchas capas de una vez, cada una con su fuente, tiempos, transformación,
+ * modo, máscaras y claves. Para plantear una escena entera (el show de PwC, 27/11/2026:
+ * unas 60 capas de rayos y luces) sin dos o tres llamadas por capa. No para en el primer
+ * fallo: cada capa devuelve su fila. Un solo paso de Deshacer.
+ */
+export function generateAddLayers(params: {
+  compId?: number;
+  compName?: string;
+  layers: Array<{
+    itemId?: number;
+    itemName?: string;
+    name: string;
+    start?: number;
+    inPoint?: number;
+    outPoint?: number;
+    anchor?: [number, number];
+    position?: [number, number];
+    scale?: [number, number];
+    rotation?: number;
+    opacity?: number;
+    blend?: string;
+    label?: number;
+    enabled?: boolean;
+    masks?: Array<{ shape?: 'ellipse' | 'rect'; center: [number, number]; size: [number, number]; feather?: number; mode?: string; inverted?: boolean; name?: string }>;
+    effects?: Array<{ matchName: string; props?: Record<string, number | number[]> }>;
+    keys?: Array<{ property: string; keys: Array<{ time: number; value: number | number[] }> }>;
+  }>;
+}): string {
+  const blends: Record<string, string> = { normal: 'BlendingMode.NORMAL', add: 'BlendingMode.ADD', screen: 'BlendingMode.SCREEN', multiply: 'BlendingMode.MULTIPLY', overlay: 'BlendingMode.OVERLAY' };
+  const modes: Record<string, string> = { add: 'MaskMode.ADD', subtract: 'MaskMode.SUBTRACT', intersect: 'MaskMode.INTERSECT' };
+  let script = '';
+  script += generateProjectCheck();
+  script += generateCompAccess(params.compId, params.compName);
+  script += 'function __forma(tipo, cx, cy, w, h) {\n';
+  script += '  var s = new Shape(), rx = w / 2, ry = h / 2, k = 0.5522847498;\n';
+  script += '  if (tipo === "rect") { s.vertices = [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]]; s.inTangents = [[0,0],[0,0],[0,0],[0,0]]; s.outTangents = [[0,0],[0,0],[0,0],[0,0]]; }\n';
+  script += '  else { s.vertices = [[cx, cy - ry], [cx + rx, cy], [cx, cy + ry], [cx - rx, cy]]; s.inTangents = [[-rx * k, 0], [0, -ry * k], [rx * k, 0], [0, ry * k]]; s.outTangents = [[rx * k, 0], [0, ry * k], [-rx * k, 0], [0, -ry * k]]; }\n';
+  script += '  s.closed = true; return s;\n';
+  script += '}\n';
+  script += 'function __item(id, nombre) { var i, it; for (i = 1; i <= app.project.numItems; i++) { it = app.project.item(i); if ((id !== null && it.id === id) || (id === null && it.name === nombre)) { return it; } } return null; }\n';
+  script += 'function __prop(layer, ruta) { var partes = ruta.split("/"), p = layer, i; for (i = 0; i < partes.length; i++) { if (partes[i] === "Effects") { p = layer.property("ADBE Effect Parade"); } else if (partes[i] === "opacity") { p = layer.property("ADBE Transform Group").property("ADBE Opacity"); } else if (partes[i] === "position") { p = layer.property("ADBE Transform Group").property("ADBE Position"); } else if (partes[i] === "scale") { p = layer.property("ADBE Transform Group").property("ADBE Scale"); } else if (partes[i] === "rotation") { p = layer.property("ADBE Transform Group").property("ADBE Rotate Z"); } else { p = p.property(partes[i]); } if (!p) { return null; } } return p; }\n';
+  script += 'var __out = [];\n';
+  for (const L of params.layers || []) {
+    const id = typeof L.itemId === 'number' ? String(L.itemId) : 'null';
+    const nm = L.itemName ? '"' + escapeString(L.itemName) + '"' : 'null';
+    script += '(function(){\n';
+    script += '  var fila = { capa: "' + escapeString(L.name) + '" };\n';
+    script += '  try {\n';
+    script += '    var src = __item(' + id + ', ' + nm + '); if (!src) { throw new Error("no encuentro la fuente"); }\n';
+    script += '    var layer = comp.layers.add(src);\n';
+    script += '    layer.name = "' + escapeString(L.name) + '";\n';
+    if (typeof L.start === 'number') { script += '    layer.startTime = ' + L.start + ';\n'; }
+    if (typeof L.inPoint === 'number') { script += '    layer.inPoint = ' + L.inPoint + ';\n'; }
+    if (typeof L.outPoint === 'number') { script += '    layer.outPoint = ' + L.outPoint + ';\n'; }
+    const tr = 'layer.property("ADBE Transform Group")';
+    if (L.anchor) { script += '    ' + tr + '.property("ADBE Anchor Point").setValue([' + L.anchor[0] + ', ' + L.anchor[1] + ']);\n'; }
+    if (L.position) { script += '    ' + tr + '.property("ADBE Position").setValue([' + L.position[0] + ', ' + L.position[1] + ']);\n'; }
+    if (L.scale) { script += '    ' + tr + '.property("ADBE Scale").setValue([' + L.scale[0] + ', ' + L.scale[1] + ']);\n'; }
+    if (typeof L.rotation === 'number') { script += '    ' + tr + '.property("ADBE Rotate Z").setValue(' + L.rotation + ');\n'; }
+    if (typeof L.opacity === 'number') { script += '    ' + tr + '.property("ADBE Opacity").setValue(' + L.opacity + ');\n'; }
+    if (L.blend && blends[L.blend]) { script += '    layer.blendingMode = ' + blends[L.blend] + ';\n'; }
+    if (typeof L.label === 'number') { script += '    layer.label = ' + L.label + ';\n'; }
+    if (L.enabled === false) { script += '    layer.enabled = false;\n'; }
+    for (const m of L.masks || []) {
+      script += '    var m = layer.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");\n';
+      if (m.name) { script += '    m.name = "' + escapeString(m.name) + '";\n'; }
+      script += '    m.maskMode = ' + (modes[m.mode || 'add'] || 'MaskMode.ADD') + '; m.inverted = ' + (m.inverted ? 'true' : 'false') + ';\n';
+      script += '    m.property("ADBE Mask Shape").setValue(__forma("' + (m.shape === 'rect' ? 'rect' : 'ellipse') + '", ' + m.center[0] + ', ' + m.center[1] + ', ' + m.size[0] + ', ' + m.size[1] + '));\n';
+      if (typeof m.feather === 'number') { script += '    m.property("ADBE Mask Feather").setValue([' + m.feather + ', ' + m.feather + ']);\n'; }
+    }
+    for (const e of L.effects || []) {
+      script += '    var fx = layer.property("ADBE Effect Parade").addProperty("' + escapeString(e.matchName) + '");\n';
+      for (const k in (e.props || {})) {
+        const v = (e.props as any)[k];
+        script += '    fx.property("' + escapeString(k) + '").setValue(' + (Array.isArray(v) ? '[' + v.join(', ') + ']' : String(v)) + ');\n';
+      }
+    }
+    for (const K of L.keys || []) {
+      script += '    var pk = __prop(layer, "' + escapeString(K.property) + '"); if (!pk) { throw new Error("no encuentro ' + escapeString(K.property) + '"); }\n';
+      script += '    pk.setValuesAtTimes([' + K.keys.map((k) => String(k.time)).join(', ') + '], [' + K.keys.map((k) => Array.isArray(k.value) ? '[' + k.value.join(', ') + ']' : String(k.value)).join(', ') + ']);\n';
+    }
+    script += '    fila.ok = true; fila.indice = layer.index;\n';
+    script += '  } catch (err) { fila.ok = false; fila.error = String(err); }\n';
+    script += '  __out.push(fila);\n';
+    script += '})();\n';
+  }
+  script += 'var __bien = 0; for (var q = 0; q < __out.length; q++) { if (__out[q].ok) { __bien++; } }\n';
+  script += generateResultObject({ success: 'true', creadas: '__bien', total: '__out.length', detalle: '__out' });
+  return wrapInUndoGroup(script, 'Add Layers');
+}

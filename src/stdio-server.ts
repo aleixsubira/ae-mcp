@@ -620,6 +620,20 @@ const TOOLS = [
     generator: generators.generateSetKeyframes
   },
   {
+    name: 'add_layers',
+    description: 'Add MANY layers to a composition in ONE call (one Undo step): each with its source item, name, start/in/out times, anchor, position, scale, rotation, opacity, blend (normal, add, screen, multiply, overlay), label, enabled, masks (ellipse or rect, layer space, feather, mode, inverted), effects (by match name, with property values) and keyframes (property: opacity, position, scale, rotation or a path like "Effects/Exposure/Exposure"). Does not stop at the first failure: one row per layer. New layers enter on top, in list order (the last one ends on top).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        layers: { type: 'array', items: { type: 'object' } }
+      },
+      required: ['layers']
+    },
+    generator: generators.generateAddLayers
+  },
+  {
     name: 'list_layers',
     description: 'List all layers in a composition',
     inputSchema: {
