@@ -356,3 +356,19 @@ export function generateAddLayers(params: {
   script += generateResultObject({ success: 'true', creadas: '__bien', total: '__out.length', detalle: '__out' });
   return wrapInUndoGroup(script, 'Add Layers');
 }
+
+/**
+ * delete_layers: borra varias capas por nombre en una llamada (un paso de Deshacer).
+ * Para rehacer una escena planteada (27/11/2026) sin una llamada por capa. Devuelve
+ * qué ha borrado y qué nombres no ha encontrado.
+ */
+export function generateDeleteLayers(params: { compId?: number; compName?: string; names: string[] }): string {
+  let script = '';
+  script += generateProjectCheck();
+  script += generateCompAccess(params.compId, params.compName);
+  script += 'var __n = [' + (params.names || []).map((n) => '"' + escapeString(n) + '"').join(', ') + '];\n';
+  script += 'var __borradas = [], __faltan = [];\n';
+  script += 'for (var a = 0; a < __n.length; a++) { var hecha = false; for (var i = comp.numLayers; i >= 1; i--) { if (comp.layer(i).name === __n[a]) { comp.layer(i).remove(); hecha = true; } } if (hecha) { __borradas.push(__n[a]); } else { __faltan.push(__n[a]); } }\n';
+  script += generateResultObject({ success: 'true', borradas: '__borradas.length', faltan: '__faltan' });
+  return wrapInUndoGroup(script, 'Delete Layers');
+}

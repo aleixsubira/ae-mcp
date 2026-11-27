@@ -634,6 +634,20 @@ const TOOLS = [
     generator: generators.generateAddLayers
   },
   {
+    name: 'delete_layers',
+    description: 'Delete several layers by exact name in ONE call (one Undo step). Every layer with each name is removed; returns how many names were found and which were not.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        names: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['names']
+    },
+    generator: generators.generateDeleteLayers
+  },
+  {
     name: 'list_layers',
     description: 'List all layers in a composition',
     inputSchema: {

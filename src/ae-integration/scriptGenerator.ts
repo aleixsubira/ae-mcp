@@ -57,7 +57,8 @@ export {
   generateAddMask,
   generateSetTrackMatte,
   generateSetKeyframes,
-  generateAddLayers
+  generateAddLayers,
+  generateDeleteLayers
 } from './generators/maskGenerators.js';
 
 // Keyframe generators
