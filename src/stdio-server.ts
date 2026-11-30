@@ -1233,7 +1233,7 @@ const TOOLS = [
   },
   {
     name: 'modify_effect_properties',
-    description: 'Modify properties of an existing effect',
+    description: 'Modify parameters of an existing effect, by the parameter names get_effect_params returns. The result lists what was set (modifiedProperties), names that do not exist (notFound) and values AE refused, with the reason and range (failed).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1441,6 +1441,35 @@ const TOOLS = [
       }
     },
     generator: generators.generateListEffects
+  },
+  {
+    name: 'list_installed_effects',
+    description: 'List the effects installed in After Effects (app.effects), with display name, match name and category. Use it to find the match name of a third-party plugin (Red Giant Universe, VFX, Trapcode, Magic Bullet...) before apply_effect: their menu names rarely work as they are. filter narrows by substring over the three fields, e.g. "Red Giant", "Universe", "glow".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string', description: 'Case-insensitive substring over display name, match name and category' },
+        limit: { type: 'number', description: 'Max entries returned (default 300)' }
+      }
+    },
+    generator: generators.generateListInstalledEffects
+  },
+  {
+    name: 'get_effect_params',
+    description: 'Every parameter of one effect on a layer: name, match name, type, current value, min and max, dropdown, keyframes and expression. Topic groups (plugin twirl headers) come as kind "group", children indented by depth. Read it before modify_effect_properties or before writing expressions on a plugin effect: the names are the ones those tools accept.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number' },
+        compName: { type: 'string' },
+        layerIndex: { type: 'number' },
+        layerName: { type: 'string' },
+        effectIndex: { type: 'number' },
+        effectName: { type: 'string' },
+        time: { type: 'number', description: 'Seconds at which values are read (default: the comp current time)' }
+      }
+    },
+    generator: generators.generateGetEffectParams
   },
 
   // ============================================

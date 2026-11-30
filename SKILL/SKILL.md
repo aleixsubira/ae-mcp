@@ -84,6 +84,16 @@ Different properties require specific value formats:
    - chromaticAberration, duotone
 ```
 
+Third-party plugins (Red Giant Universe, VFX, Trapcode, Magic Bullet):
+1. `list_installed_effects {filter: "Universe"}` gives the match name. The menu
+   name often fails: Universe Electrify is `RG_UNI_Stylize_Electrify`, Optical
+   Glow is `RG_VFX_OpticalGlow_AE`. apply_effect now also looks the name up in
+   the installed list and says when it is ambiguous.
+2. `get_effect_params` gives every parameter name, value and range. Plugin
+   parameters live under twirl groups; use the names exactly as listed.
+3. `modify_effect_properties` returns `notFound` and `failed` (with the range):
+   read them, an empty `modifiedProperties` means nothing changed.
+
 ### 4. Expression-Based Animation
 
 ```

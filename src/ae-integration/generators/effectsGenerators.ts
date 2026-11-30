@@ -218,41 +218,82 @@ export function generateApplyEffect(params: {
   const matchName = EFFECT_MATCH_NAMES[params.effect] || params.effect;
 
   script += 'var effects = layer.property("Effects");\n';
-  script += 'var effect = effects.addProperty("' + escapeString(matchName) + '");\n';
+  // Third-party plugins (Red Giant, Boris...) rarely answer to the name shown
+  // in the Effect menu: Universe Electrify is «RG_UNI_Stylize_Electrify» and its
+  // display name is «uni.Electrify». When the name given is not a match name,
+  // look it up in app.effects by display name (exact first, then «contains»).
+  // canAddProperty() is not reliable here: AE 2027 answers true for
+  // «Electrify» and then addProperty() throws. Try it, and only on failure
+  // look the name up.
+  script += 'var wanted = "' + escapeString(matchName) + '";\n';
+  script += 'var resolvedFrom = null;\n';
+  script += 'var effect = null;\n';
+  script += 'try { effect = effects.addProperty(wanted); } catch (addErr) { effect = null; }\n';
+  script += 'if (!effect) {\n';
+  script += '  var low = wanted.toLowerCase(), exact = [], part = [];\n';
+  script += '  for (var ei = 0; ei < app.effects.length; ei++) {\n';
+  script += '    var fx = app.effects[ei];\n';
+  script += '    var dn = String(fx.displayName).toLowerCase(), mn = String(fx.matchName).toLowerCase();\n';
+  script += '    if (dn === low || mn === low) exact.push(fx);\n';
+  script += '    else if (dn.indexOf(low) >= 0 || mn.indexOf(low) >= 0) part.push(fx);\n';
+  script += '  }\n';
+  script += '  var pick = exact.length === 1 ? exact[0] : (exact.length === 0 && part.length === 1 ? part[0] : null);\n';
+  script += '  if (!pick) {\n';
+  script += '    var cands = exact.length ? exact : part, names = [];\n';
+  script += '    for (var ci = 0; ci < cands.length && ci < 12; ci++) names.push(cands[ci].displayName + " = " + cands[ci].matchName);\n';
+  script += '    throw new Error(cands.length ? ("Effect name is ambiguous: ' + escapeString(params.effect) + '. Candidates: " + names.join(" | ") + ". Pass the match name.") : "Effect not found or not installed: ' + escapeString(params.effect) + '. Use list_installed_effects to find its match name.");\n';
+  script += '  }\n';
+  script += '  resolvedFrom = wanted; wanted = pick.matchName;\n';
+  script += '  effect = effects.addProperty(wanted);\n';
+  script += '}\n';
   script += 'if (!effect) {\n';
   script += '  throw new Error("Effect not found or not installed: ' + escapeString(params.effect) + '");\n';
   script += '}\n';
 
-  // Apply properties if provided
-  if (params.properties) {
-    for (const propName in params.properties) {
-      const value = params.properties[propName];
-      script += 'try {\n';
-      script += '  var propRef = effect.property("' + escapeString(propName) + '");\n';
-      script += '  if (propRef) {\n';
-
-      if (Array.isArray(value)) {
-        script += '    propRef.setValue(' + arrayToES3(value) + ');\n';
-      } else if (typeof value === 'object' && value.r !== undefined) {
-        script += '    propRef.setValue(' + colorToES3(value) + ');\n';
-      } else if (typeof value === 'number' || typeof value === 'boolean') {
-        script += '    propRef.setValue(' + value + ');\n';
-      } else if (typeof value === 'string') {
-        script += '    propRef.setValue("' + escapeString(value) + '");\n';
-      }
-
-      script += '  }\n';
-      script += '} catch (e) { /* Property not found */ }\n';
-    }
-  }
+  script += generateSetEffectProps('effect', params.properties || {});
 
   script += generateResultObject({
     effectName: 'effect.name',
     matchName: 'effect.matchName',
-    effectIndex: 'effect.propertyIndex'
+    effectIndex: 'effect.propertyIndex',
+    resolvedFrom: 'resolvedFrom',
+    modifiedProperties: 'modifiedProps',
+    notFound: 'notFoundProps',
+    failed: 'failedProps'
   });
 
   return wrapInUndoGroup(script, 'Apply Effect');
+}
+
+/**
+ * ES3 that sets effect parameters by name and REPORTS what did not take,
+ * instead of swallowing it. Before 30/11/2026 an unknown name or an
+ * out-of-range value (Electrify «Distortion» 150, max 100) vanished silently
+ * and the call still said success. Leaves modifiedProps, notFoundProps and
+ * failedProps ({name, error}) in scope.
+ */
+function generateSetEffectProps(effectVar: string, properties: Record<string, any>): string {
+  let script = 'var modifiedProps = [], notFoundProps = [], failedProps = [];\n';
+  for (const propName in properties) {
+    const value = properties[propName];
+    let literal: string | null = null;
+    if (Array.isArray(value)) literal = arrayToES3(value);
+    else if (value && typeof value === 'object' && value.r !== undefined) literal = colorToES3(value);
+    else if (typeof value === 'number' || typeof value === 'boolean') literal = String(value);
+    else if (typeof value === 'string') literal = '"' + escapeString(value) + '"';
+    const n = escapeString(propName);
+    if (literal === null) {
+      script += 'failedProps.push({ name: "' + n + '", error: "unsupported value type" });\n';
+      continue;
+    }
+    script += 'var propRef = null;\n';
+    script += 'try { propRef = ' + effectVar + '.property("' + n + '"); } catch (e) { propRef = null; }\n';
+    script += 'if (!propRef) { notFoundProps.push("' + n + '"); } else {\n';
+    script += '  try { propRef.setValue(' + literal + '); modifiedProps.push("' + n + '"); }\n';
+    script += '  catch (e) { var msg = String(e.message || e); failedProps.push({ name: "' + n + '", error: msg + ((propRef.hasMin || propRef.hasMax) && msg.indexOf("range") < 0 ? " (range " + (propRef.hasMin ? propRef.minValue : "") + " to " + (propRef.hasMax ? propRef.maxValue : "") + ")" : "") }); }\n';
+    script += '}\n';
+  }
+  return script;
 }
 
 /**
@@ -361,32 +402,13 @@ export function generateModifyEffectProperties(params: {
   script += '  throw new Error("Effect not found");\n';
   script += '}\n';
 
-  // Modify properties
-  script += 'var modifiedProps = [];\n';
-  for (const propName in params.properties) {
-    const value = params.properties[propName];
-    script += 'try {\n';
-    script += '  var propRef = effect.property("' + escapeString(propName) + '");\n';
-    script += '  if (propRef) {\n';
-
-    if (Array.isArray(value)) {
-      script += '    propRef.setValue(' + arrayToES3(value) + ');\n';
-    } else if (typeof value === 'object' && value.r !== undefined) {
-      script += '    propRef.setValue(' + colorToES3(value) + ');\n';
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
-      script += '    propRef.setValue(' + value + ');\n';
-    } else if (typeof value === 'string') {
-      script += '    propRef.setValue("' + escapeString(value) + '");\n';
-    }
-
-    script += '    modifiedProps.push("' + escapeString(propName) + '");\n';
-    script += '  }\n';
-    script += '} catch (e) {}\n';
-  }
+  script += generateSetEffectProps('effect', params.properties);
 
   script += generateResultObject({
     effectName: 'effect.name',
-    modifiedProperties: 'modifiedProps'
+    modifiedProperties: 'modifiedProps',
+    notFound: 'notFoundProps',
+    failed: 'failedProps'
   });
 
   return wrapInUndoGroup(script, 'Modify Effect Properties');
@@ -596,6 +618,104 @@ export function generateListEffects(params: {
 
   script += 'effectList;\n';
 
+  return script;
+}
+
+/**
+ * List the effects installed in this After Effects (app.effects): display
+ * name, match name and category. The match name is what apply_effect needs
+ * for third-party plugins (Red Giant Universe, VFX, Trapcode...).
+ * filter: case-insensitive substring over display name, match name and category.
+ */
+export function generateListInstalledEffects(params: { filter?: string; limit?: number }): string {
+  const filter = (params.filter || '').toLowerCase();
+  const limit = params.limit && params.limit > 0 ? Math.floor(params.limit) : 300;
+  let script = '';
+  script += 'var f = "' + escapeString(filter) + '", out = [], total = 0;\n';
+  script += 'for (var i = 0; i < app.effects.length; i++) {\n';
+  script += '  var fx = app.effects[i];\n';
+  script += '  var dn = String(fx.displayName), mn = String(fx.matchName), cat = String(fx.category);\n';
+  script += '  if (f && (dn + "|" + mn + "|" + cat).toLowerCase().indexOf(f) < 0) continue;\n';
+  script += '  total++;\n';
+  script += '  if (out.length < ' + limit + ') out.push({ displayName: dn, matchName: mn, category: cat });\n';
+  script += '}\n';
+  script += generateResultObject({
+    installed: 'app.effects.length',
+    matching: 'total',
+    returned: 'out.length',
+    effects: 'out'
+  });
+  return script;
+}
+
+/**
+ * Every parameter of one effect on a layer: index, name, matchName, type,
+ * current value, range, dropdown items and expression. Topic groups
+ * (the «twirl» headers of plugins like Optical Glow) come as kind "group"
+ * with their children indented by depth, so names can be fed straight to
+ * modify_effect_properties.
+ */
+export function generateGetEffectParams(params: {
+  compId?: number;
+  compName?: string;
+  layerIndex?: number;
+  layerName?: string;
+  effectIndex?: number;
+  effectName?: string;
+  time?: number;
+}): string {
+  let script = '';
+  script += generateProjectCheck();
+  script += generateCompAccess(params.compId, params.compName);
+  script += generateLayerAccess('comp', params.layerIndex, params.layerName);
+
+  script += 'var effects = layer.property("Effects");\n';
+  if (params.effectIndex) {
+    script += 'var effect = effects(' + params.effectIndex + ');\n';
+  } else if (params.effectName) {
+    script += 'var effect = effects.property("' + escapeString(params.effectName) + '");\n';
+  } else {
+    script += 'throw new Error("effectIndex or effectName must be provided");\n';
+    return script;
+  }
+  script += 'if (!effect) { throw new Error("Effect not found on this layer. Use list_effects."); }\n';
+
+  const t = typeof params.time === 'number' ? String(params.time) : 'comp.time';
+  script += 'var T = ' + t + ';\n';
+  script += 'var VT = {};\n';
+  script += 'VT[PropertyValueType.NO_VALUE] = "none"; VT[PropertyValueType.ThreeD_SPATIAL] = "3d_spatial"; VT[PropertyValueType.ThreeD] = "3d";\n';
+  script += 'VT[PropertyValueType.TwoD_SPATIAL] = "2d_spatial"; VT[PropertyValueType.TwoD] = "2d"; VT[PropertyValueType.OneD] = "1d";\n';
+  script += 'VT[PropertyValueType.COLOR] = "color"; VT[PropertyValueType.CUSTOM_VALUE] = "custom"; VT[PropertyValueType.MARKER] = "marker";\n';
+  script += 'VT[PropertyValueType.LAYER_INDEX] = "layer"; VT[PropertyValueType.MASK_INDEX] = "mask"; VT[PropertyValueType.SHAPE] = "shape";\n';
+  script += 'VT[PropertyValueType.TEXT_DOCUMENT] = "text";\n';
+  script += 'var list = [];\n';
+  script += 'function walk(g, depth) {\n';
+  script += '  for (var i = 1; i <= g.numProperties; i++) {\n';
+  script += '    var p = g.property(i);\n';
+  script += '    if (!p) continue;\n';
+  script += '    var e = { index: i, depth: depth, name: p.name, matchName: p.matchName };\n';
+  script += '    if (p.propertyType !== PropertyType.PROPERTY) {\n';
+  script += '      e.kind = "group"; list.push(e); walk(p, depth + 1); continue;\n';
+  script += '    }\n';
+  script += '    e.kind = "param";\n';
+  script += '    e.type = VT[p.propertyValueType] || String(p.propertyValueType);\n';
+  script += '    if (p.propertyValueType === PropertyValueType.NO_VALUE) { e.kind = "group"; list.push(e); continue; }\n';
+  script += '    try { var v = p.valueAtTime(T, false); e.value = (v instanceof Array) ? v : (typeof v === "object" ? String(v) : v); } catch (err) { e.value = null; }\n';
+  script += '    try { if (p.hasMin) e.min = p.minValue; if (p.hasMax) e.max = p.maxValue; } catch (err) {}\n';
+  script += '    try { if (p.isDropdownEffect) { e.kind = "dropdown"; } } catch (err) {}\n';
+  script += '    try { if (p.numKeys > 0) e.keys = p.numKeys; } catch (err) {}\n';
+  script += '    try { if (p.expression) { e.expression = p.expression; e.expressionEnabled = p.expressionEnabled; } } catch (err) {}\n';
+  script += '    list.push(e);\n';
+  script += '  }\n';
+  script += '}\n';
+  script += 'walk(effect, 0);\n';
+  script += generateResultObject({
+    effectName: 'effect.name',
+    matchName: 'effect.matchName',
+    effectIndex: 'effect.propertyIndex',
+    time: 'T',
+    params: 'list'
+  });
   return script;
 }
 
