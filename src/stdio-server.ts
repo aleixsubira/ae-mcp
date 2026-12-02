@@ -23,6 +23,7 @@ import { Logger } from './types/mcpTypes.js';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { DEFAULT_PROBE_DIR, isProbeDir, pruneProbeDir, measureAeDiskCache } from './ae-integration/probeDir.js';
 
 // Create logger
 const logger: Logger = {
@@ -44,9 +45,9 @@ interface ToolDef {
 // Tools that write a render to disk: the free space on the output volume is
 // checked before anything is sent to After Effects (02/12/2026).
 const DISK_CHECKED_TOOLS: Record<string, string> = {
-  render_audio: '~/Desktop',
-  render_preview: '~/Desktop',
-  render_frame: '~/Desktop/ae_probe',
+  render_audio: DEFAULT_PROBE_DIR,
+  render_preview: DEFAULT_PROBE_DIR,
+  render_frame: DEFAULT_PROBE_DIR,
   render_frames: '~/Desktop'
 };
 
@@ -117,7 +118,7 @@ const TOOLS: ToolDef[] = [
         compName: { type: 'string', description: 'Composition name' },
         start: { type: 'number', description: 'From (seconds from the comp start). With end; without both, the work area' },
         end: { type: 'number', description: 'To (seconds from the comp start)' },
-        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop)' },
+        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop/ae-mcp-pruebas, where files older than 7 days are deleted before each render)' },
         fileName: { type: 'string', description: 'File name without extension (default <comp>_audio_<date-time>)' }
       }
     },
@@ -134,7 +135,7 @@ const TOOLS: ToolDef[] = [
         compName: { type: 'string', description: 'Composition name' },
         start: { type: 'number', description: 'From (seconds from the comp start)' },
         end: { type: 'number', description: 'To (seconds from the comp start)' },
-        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop)' },
+        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop/ae-mcp-pruebas, where files older than 7 days are deleted before each render)' },
         fileName: { type: 'string', description: 'File name without extension (default <comp>_preview_<date-time>)' },
         resolution: { type: 'string', enum: ['full', 'half', 'third', 'quarter'], description: 'Render resolution (default full)' }
       },
@@ -142,6 +143,18 @@ const TOOLS: ToolDef[] = [
     },
     generator: generators.generateRenderPreview,
     timeoutMs: 30 * 60 * 1000
+  },
+  {
+    name: 'purge_cache',
+    description: 'Empty After Effects\' memory caches and, unless disk is false, its disk cache (Purge > All Memory & Disk Cache), to get disk space back. Does nothing while the render queue is rendering. Never touches the project or its files. Returns the disk cache size before and after and the free space. Renders refuse below 10 GB free: this is the first thing to try then.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        disk: { type: 'boolean', description: 'Also empty the disk cache (default true)' }
+      }
+    },
+    generator: generators.generatePurgeCache,
+    timeoutMs: 10 * 60 * 1000
   },
   {
     name: 'close_project',
@@ -280,7 +293,7 @@ const TOOLS: ToolDef[] = [
         compId: { type: 'number', description: 'Composition ID' },
         compName: { type: 'string', description: 'Composition name' },
         time: { type: 'number', description: 'Time in seconds of the frame to render' },
-        outputDir: { type: 'string', description: 'Output folder (default: ~/Desktop/ae_probe)' },
+        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop/ae-mcp-pruebas, where files older than 7 days are deleted before each render)' },
         fileName: { type: 'string', description: 'Output file name (default: <comp>_t<time>s.png)' }
       },
       required: ['time']
@@ -1981,6 +1994,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         : DISK_CHECKED_TOOLS[name];
       disk = checkFreeSpace(outDir);
       if (!disk.ok) {
+        const cache = measureAeDiskCache();
+        const cacheGB = cache.reduce((a, c) => a + c.sizeGB, 0);
+        if (cacheGB > 0) {
+          disk.message += ` After Effects' disk cache holds ${Math.round(cacheGB * 10) / 10} GB: purge_cache empties it.`;
+        }
         return {
           content: [{ type: 'text', text: JSON.stringify({ success: false, error: disk.message, disk }) }],
           isError: true
@@ -1988,10 +2006,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
     }
 
+    // Test renders in the default folder: drop the ones older than a week first.
+    let probe: ReturnType<typeof pruneProbeDir> | null = null;
+    if (DISK_CHECKED_TOOLS[name] !== undefined && name !== 'render_frames' && isProbeDir((args as any)?.outputDir)) {
+      probe = pruneProbeDir();
+    }
+
+    const cacheBefore = name === 'purge_cache' ? measureAeDiskCache() : null;
+
     // Execute in After Effects
     const result = await communicator.executeScript(script, tool.timeoutMs);
     if (disk && result && typeof result === 'object') {
       (result as any).disk = { freeGB: disk.freeGB, minFreeGB: disk.minFreeGB, volumeOf: disk.path };
+    }
+    if (probe && result && typeof result === 'object') {
+      (result as any).probeFolder = probe;
+    }
+    if (cacheBefore && result && typeof result === 'object') {
+      const after = checkFreeSpace(os.homedir());
+      (result as any).aeDiskCache = { before: cacheBefore, after: measureAeDiskCache(), freeGBNow: after.freeGB };
     }
 
     return {

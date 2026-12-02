@@ -19,6 +19,7 @@ import {
   generateCompAccess,
   generateResultObject
 } from './helpers.js';
+import { DEFAULT_PROBE_DIR } from '../probeDir.js';
 
 export interface QueueRenderSpan {
   /** Seconds from the comp start (same reference as workAreaStart). */
@@ -250,7 +251,7 @@ export function generateRenderAudio(params: {
   script += 'if (!comp.hasAudio) { throw new Error("The comp has no audio: " + comp.name); }\n';
   script += generateQueueRenderBody({
     span: params,
-    outputDir: params.outputDir || '~/Desktop',
+    outputDir: params.outputDir || DEFAULT_PROBE_DIR,
     fileName: params.fileName,
     suffix: 'audio',
     extension: '.aif',
@@ -297,7 +298,7 @@ export function generateRenderPreview(params: {
   script += generateCompAccess(params.compId, params.compName);
   script += generateQueueRenderBody({
     span: params,
-    outputDir: params.outputDir || '~/Desktop',
+    outputDir: params.outputDir || DEFAULT_PROBE_DIR,
     fileName: params.fileName,
     suffix: 'preview',
     extension: '.mp4',
@@ -322,6 +323,39 @@ export function generateRenderPreview(params: {
     userItemsMarkedAgain: '__restored',
     userItemsThatWereMarked: '__marked.length',
     restoreErrors: '__restoreErrors'
+  });
+  return script;
+}
+
+/**
+ * purge_cache: empty After Effects' memory caches and, unless disk is false,
+ * its disk cache, when nothing is rendering (PwC show retro, 02/12/2026: the
+ * disk cache reached 92 GB and the disk filled up six times). Never touches
+ * the project. The disk cache goes through AE's own menu command, with dialogs
+ * suppressed; the server measures the cache folder before and after.
+ */
+export function generatePurgeCache(params: { disk?: boolean }): string {
+  let script = '';
+  script += 'if (app.project && app.project.renderQueue.rendering) { throw new Error("The render queue is rendering. Nothing was purged."); }\n';
+  script += 'var __memory = "purged";\n';
+  script += 'try { app.purge(PurgeTarget.ALL_CACHES); } catch (eP) { __memory = "failed: " + eP.toString(); }\n';
+  script += 'var __disk = "not asked";\n';
+  if (params.disk !== false) {
+    script += 'var __names = ["All Memory & Disk Cache...", "All Memory & Disk Cache\u2026", "All Memory & Disk Cache"];\n';
+    script += 'var __id = 0, __name = "";\n';
+    script += 'for (var __n = 0; __n < __names.length && !__id; __n++) { try { __id = app.findMenuCommandId(__names[__n]); __name = __names[__n]; } catch (eF) { __id = 0; } }\n';
+    script += 'if (!__id) { __disk = "menu command not found (After Effects not in English?): empty it in Preferences > Media & Disk Cache"; }\n';
+    script += 'else {\n';
+    script += '  var __sup = false; try { app.beginSuppressDialogs(); __sup = true; } catch (eS) {}\n';
+    script += '  try { app.executeCommand(__id); __disk = "menu command run: " + __name; }\n';
+    script += '  catch (eC) { __disk = "menu command failed: " + eC.toString(); }\n';
+    script += '  finally { if (__sup) { try { app.endSuppressDialogs(false); } catch (eE) {} } }\n';
+    script += '}\n';
+  }
+  script += generateResultObject({
+    success: 'true',
+    memoryCaches: '__memory',
+    diskCache: '__disk'
   });
   return script;
 }

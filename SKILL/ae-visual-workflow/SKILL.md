@@ -144,6 +144,16 @@ exactly there.
 - **Media Encoder loses Trapcode Form** in the PwC project, and comes out at
   1500 x 562 if the Output Module is not on Match Source. Render previews
   with `render_preview`, which uses AE's own render queue.
+- **In a 32 bpc linear project the render comes out about 10 times darker
+  than the viewer** (PwC show, Nov 2026). To look at a `render_frame` as the
+  viewer shows it: gain 10, gamma 2.2. Colours are written in linear (the
+  screen value raised to 2.2). Do not propose an output-as-viewer layer as a
+  general fix: in that show Aleix had it removed («quita lo del visor»), and
+  earlier advice on it contradicted itself.
+- **AE's disk cache fills the disk** (it reached 92 GB on 27/11/2026, and the
+  disk filled up six times in twelve days). Renders refuse below 10 GB free
+  and say how big the cache is; `purge_cache` empties it when nothing is
+  rendering.
 - **Sending commands while AE renders hangs it.** Do not call any ae-mcp tool
   while the user is rendering. The panel now refuses commands mid-render, but
   only once it has been reloaded with that change.
@@ -208,8 +218,11 @@ current time cursor; the safety classifier can block `delete_composition`.
   compile through the mount, then hand the user a ready-to-paste commit
   command. Compile with `node node_modules/typescript/lib/tsc.js`, not the
   `tsc` binary ("Resource deadlock avoided").
-- **Render PNGs**: `~/Desktop/ae_probe/` is the default but Desktop is often
-  NOT granted to the session. Pass `outputDir: "~/ae-mcp/_probe"` instead
+- **Test renders** (`render_frame`, `render_audio`, `render_preview`) go by
+  default to `~/Desktop/ae-mcp-pruebas/`, and before each render the files
+  there older than 7 days are deleted (`AE_MCP_PROBE_KEEP_DAYS`, 0 turns it
+  off). Anything to keep goes to another folder. `~/Desktop/ae_probe/` is the
+  user's own and is never cleaned. Desktop is often NOT granted to the session. Pass `outputDir: "~/ae-mcp/_probe"` instead
   (granted, and gitignored), then fetch with `device_stage_files`.
 
 ## Reference values: vertical 1080×1920 crawl (calibrated)

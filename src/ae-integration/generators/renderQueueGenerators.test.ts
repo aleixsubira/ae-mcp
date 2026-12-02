@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateRenderAudio, generateRenderPreview, validateSpan, sanitizeBaseName } from './renderQueueGenerators.js';
+import { generateRenderAudio, generateRenderPreview, generatePurgeCache, validateSpan, sanitizeBaseName } from './renderQueueGenerators.js';
+import { isProbeDir, pruneProbeDir } from '../probeDir.js';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { generateReopenProject } from './projectGenerators.js';
 import { generateAddLayers, toSeconds } from './maskGenerators.js';
 import { generateRenderFrame } from './compositionGenerators.js';
@@ -101,5 +105,46 @@ describe('render_frame', () => {
     const s = generateRenderFrame({ compName: 'A', time: 1 });
     parses(s);
     assert.match(s, /check\.length === lastSize/);
+  });
+});
+
+describe('purge_cache', () => {
+  it('parses, refuses while rendering and never saves', () => {
+    const s = generatePurgeCache({});
+    parses(s);
+    assert.ok(s.indexOf('renderQueue.rendering') < s.indexOf('app.purge('));
+    assert.doesNotMatch(s, /\.save\(|\.close\(/);
+    assert.doesNotMatch(generatePurgeCache({ disk: false }), /executeCommand/);
+  });
+});
+
+describe('probe folder', () => {
+  it('knows the default folder however it is spelled', () => {
+    assert.equal(isProbeDir(undefined), true);
+    assert.equal(isProbeDir('~/Desktop/ae-mcp-pruebas'), true);
+    assert.equal(isProbeDir(path.join(os.homedir(), 'Desktop', 'ae-mcp-pruebas') + '/'), true);
+    assert.equal(isProbeDir('~/Desktop/ae_probe'), false);
+  });
+  it('deletes only old render files at the top level', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-'));
+    const prevHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const dir = path.join(home, 'Desktop', 'ae-mcp-pruebas');
+      fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+      const old = Date.now() / 1000 - 10 * 24 * 3600;
+      for (const n of ['viejo.png', 'viejo.aif', 'viejo.txt', 'sub/viejo.png']) {
+        fs.writeFileSync(path.join(dir, n), 'x');
+        fs.utimesSync(path.join(dir, n), old, old);
+      }
+      fs.writeFileSync(path.join(dir, 'nuevo.mp4'), 'x');
+      const r = pruneProbeDir();
+      assert.equal(r.deleted, 2);
+      assert.deepEqual(fs.readdirSync(dir).sort(), ['nuevo.mp4', 'sub', 'viejo.txt']);
+      assert.ok(fs.existsSync(path.join(dir, 'sub', 'viejo.png')));
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });

@@ -12,6 +12,7 @@ import {
   wrapInUndoGroup,
   generateResultObject
 } from './helpers.js';
+import { DEFAULT_PROBE_DIR } from '../probeDir.js';
 
 /**
  * Generate script to create a new composition
@@ -267,7 +268,8 @@ export function generateRenderFrame(params: {
   script += generateProjectCheck();
   script += generateCompAccess(params.compId, params.compName);
 
-  const outputDir = params.outputDir || '~/Desktop/ae_probe';
+  // Test renders go to the folder that the server cleans (probeDir.ts).
+  const outputDir = params.outputDir || DEFAULT_PROBE_DIR;
 
   script += 'var t = ' + params.time + ';\n';
   script += 'if (t < 0) { t = 0; }\n';
