@@ -70,6 +70,8 @@ the result. And to see movement, someone had to render a clip.
 | ✨ New | **`render_preview`**: a stretch of a comp to an H.264 MP4 with audio, at the comp size (or `resolution` half/third/quarter). Through the AE render queue, not Media Encoder, which loses Trapcode Form |
 | ✨ New | **`reopen_project`**: open again from disk the `.aep` that is open. Never saves: with unsaved changes it does nothing and says so. The panel stays connected |
 | ✨ New | **`purge_cache`**: empty AE's memory caches and its disk cache when nothing is rendering, and say how much space came back. The disk cache reached 92 GB during the PwC show |
+| ✨ New | **`sample_properties`**: read any property frame by frame (transform, camera zoom, effect parameters such as Trapcode Form, mask and shape paths, time remap, layer active), after its expression, to a JSON file. Also the value of an expression such as `toComp`, through a temporary layer that is removed. Not tried in AE yet |
+| Fix | `render_audio` and `render_preview` leave the queue items that are done, stopped or rendering as they are: AE refuses to unmark them, and the show's real queue failed |
 | 📈 Better | Renders (`render_audio`, `render_preview`, `render_frame`, `render_frames`) check the free space of the output volume first and refuse below 10 GB (`AE_MCP_MIN_FREE_GB` changes it), saying how big AE's disk cache is |
 | 📈 Better | Test renders without `outputDir` go to `~/Desktop/ae-mcp-pruebas`, and the render files there older than 7 days are deleted before each render (`AE_MCP_PROBE_KEEP_DAYS`, 0 turns it off). `render_frame` used to write to `~/Desktop/ae_probe`, which is left alone |
 | 📈 Better | The panel answers "After Effects is rendering, nothing was done" instead of running a command mid-render, which hung AE. Needs the panel reloaded |
@@ -303,7 +305,7 @@ The Claude Code skill provides specialized knowledge about After Effects workflo
 ## Tool Categories
 
 ### Project & Composition
-`create_project` · `open_project` · `save_project` · `increment_and_save` · `reopen_project` · `close_project` · `get_project_info` · `import_footage` · `create_composition` · `modify_composition` · `duplicate_composition` · `delete_composition` · `list_compositions` · `get_composition_info` · `render_frame` · `render_frames` · `render_audio` · `render_preview` · `purge_cache`
+`create_project` · `open_project` · `save_project` · `increment_and_save` · `reopen_project` · `close_project` · `get_project_info` · `import_footage` · `create_composition` · `modify_composition` · `duplicate_composition` · `delete_composition` · `list_compositions` · `get_composition_info` · `render_frame` · `render_frames` · `render_audio` · `render_preview` · `purge_cache` · `sample_properties`
 
 ### Layer Creation
 `add_solid_layer` · `add_text_layer` · `add_text_layer_advanced` · `add_shape_layer` · `add_null_layer` · `add_adjustment_layer` · `add_camera_layer` · `add_light_layer` · `add_av_layer` · `precompose_layers` · `modify_layer` · `delete_layer`

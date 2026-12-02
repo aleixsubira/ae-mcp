@@ -157,6 +157,45 @@ const TOOLS: ToolDef[] = [
     timeoutMs: 10 * 60 * 1000
   },
   {
+    name: 'sample_properties',
+    description: 'Read values from After Effects frame by frame and write them to a JSON file, in one call: any property (transform, camera zoom, effect parameters such as Trapcode Form, mask and shape paths, time remap) with valueAtTime(t, false), the value after its expression; layer attributes (active per frame, inPoint, outPoint, startTime, stretch, enabled); or the value an expression returns, such as thisComp.layer("ESPANA").toComp([0,0,0]), which ExtendScript cannot compute: that runs on a temporary layer that is removed at the end, and only then is the project marked as changed (projectChanged). Read-only otherwise. Times are frames of the main comp from 0; an entry in another comp is read at t + timeOffset, which the caller works out. Never writes over a file. Does nothing while AE renders. Returns the path and the first and last value of each entry; the values are in the file.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number', description: 'Main composition ID (its frames are the time base)' },
+        compName: { type: 'string', description: 'Main composition name' },
+        properties: {
+          type: 'array',
+          description: 'What to read. Each entry has ONE of path, attribute or expression.',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: 'Name of the series in the file (default from layer and path)' },
+              comp: { type: 'string', description: 'Comp of this entry, when it is not the main one' },
+              layer: { type: ['string', 'number'], description: 'Layer name or index (with path or attribute)' },
+              path: { type: ['array', 'string'], items: { type: 'string' }, description: 'Names or match names from the layer down, e.g. ["Position"], ["Zoom"], ["Land", "tc Form-0013"], ["ADBE Mask Parade", "Mask 1", "ADBE Mask Shape"]. Transform, Camera Options, Effects, Masks and Contents can be left out of the start. A string splits on ">".' },
+              attribute: { type: 'string', enum: ['active', 'enabled', 'inPoint', 'outPoint', 'startTime', 'stretch'], description: 'A layer attribute instead of a property; active is read per frame, the others once' },
+              expression: { type: 'string', description: 'An expression whose value is read, evaluated in the entry comp' },
+              dimensions: { type: 'number', enum: [1, 2, 3], description: 'Values the expression returns (default 3; a 2D result reads with a 0 third value)' },
+              timeOffset: { type: 'number', description: 'Seconds added to the main comp time for this entry (default 0)' }
+            }
+          }
+        },
+        fromFrame: { type: 'number', description: 'First frame of the main comp, from 0. With toFrame; without a span, the work area' },
+        toFrame: { type: 'number', description: 'Last frame, included' },
+        start: { type: 'number', description: 'Or the span in seconds: from' },
+        end: { type: 'number', description: 'Or the span in seconds: to' },
+        step: { type: 'number', description: 'Every how many frames (default 1)' },
+        decimals: { type: 'number', description: 'Rounding (default 4)' },
+        outputDir: { type: 'string', description: 'Folder of the JSON (default ~/Desktop/ae-mcp-pruebas; JSON files there are not cleaned)' },
+        fileName: { type: 'string', description: 'File name without extension (default <comp>_samples_<date-time>)' }
+      },
+      required: ['properties']
+    },
+    generator: generators.generateSampleProperties,
+    timeoutMs: 15 * 60 * 1000
+  },
+  {
     name: 'close_project',
     description: 'Close the current project',
     inputSchema: {

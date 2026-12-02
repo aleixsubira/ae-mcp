@@ -24,6 +24,9 @@ export {
   generatePurgeCache
 } from './generators/renderQueueGenerators.js';
 
+// Read values frame by frame to a JSON file
+export { generateSampleProperties } from './generators/sampleGenerators.js';
+
 // Composition generators
 export {
   generateCreateComposition,
