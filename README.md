@@ -99,8 +99,12 @@ So after changing sound layers by script: `increment_and_save`, then
 changes (adding and removing the queue item counts), so save before reopening.
 AIFF comes out at 48 kHz and 16 bit: AE did not take 24 bit for AIFF.
 `render_preview` gave an H.264 MP4 at the comp size with AAC 48 kHz stereo audio.
-What was not tested: a queue that already had marked items, and the panel
-refusing commands mid-render.
+`purge_cache`, same day: AE's disk cache went from 21.4 GB to 0 in 4 s, with no
+dialog, and free space from 17.7 to 35.6 GB. `add_layers` with `startTime` 3
+put the layer at 3 s, and renders without `outputDir` went to
+`~/Desktop/ae-mcp-pruebas`.
+What was not tested: a queue that already had marked items, the panel refusing
+commands mid-render, and the `render_frame` wait on a heavy comp.
 
 ## What this fork adds (v1.4.0-ff, Aug 2026)
 
