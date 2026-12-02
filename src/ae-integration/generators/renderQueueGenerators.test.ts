@@ -62,6 +62,83 @@ describe('render_audio', () => {
   });
 });
 
+/**
+ * Runs a generated render script against a fake render queue that behaves like
+ * AE's: `render` can only be set on QUEUED items, and rq.render() renders the
+ * QUEUED items that are marked. Returns which items rendered and how the queue
+ * was left.
+ */
+function runAgainstFakeQueue(script: string, userItems: Array<{ status: string; render: boolean }>) {
+  const S = { QUEUED: 'QUEUED', DONE: 'DONE', USER_STOPPED: 'USER_STOPPED', ERR_STOPPED: 'ERR_STOPPED', RENDERING: 'RENDERING', UNQUEUED: 'UNQUEUED' };
+  const written = new Set<string>();
+  class File { fsName: string; constructor(p: string) { this.fsName = p; } get exists() { return written.has(this.fsName); } get length() { return written.has(this.fsName) ? 100 : 0; } }
+  class Folder { fsName: string; exists = true; constructor(p: string) { this.fsName = p; } create() { return true; } }
+  class CompItem { name = 'SECUENCIA'; hasAudio = true; duration = 120; workAreaStart = 0; workAreaDuration = 120; }
+  const comp = new CompItem();
+  const rendered: string[] = [];
+  function makeItem(label: string, status: string, render: boolean) {
+    const it: any = { label, status, _render: render, file: null as any };
+    Object.defineProperty(it, 'render', {
+      get() { return it._render; },
+      set(v: boolean) {
+        if (it.status !== S.QUEUED && it.status !== S.UNQUEUED) { throw new Error('Can not set attribute "render" when RenderQueueItem status is RENDERING, STOPPED, or DONE.'); }
+        it._render = v;
+      }
+    });
+    const om: any = { templates: ['AIFF 48kHz'], applyTemplate() {}, setSettings() {}, getSettings() { return {}; } };
+    Object.defineProperty(om, 'file', { get() { return it.file; }, set(f: any) { it.file = f; } });
+    it.outputModule = () => om;
+    it.remove = () => { items.splice(items.indexOf(it), 1); };
+    return it;
+  }
+  const items: any[] = userItems.map((u, i) => makeItem('user' + (i + 1), u.status, u.render));
+  const rq: any = {
+    rendering: false,
+    get numItems() { return items.length; },
+    item(i: number) { return items[i - 1]; },
+    items: { add() { const it = makeItem('ours', S.QUEUED, true); items.push(it); return it; } },
+    render() {
+      for (const it of items) {
+        if (it.status === S.QUEUED && it._render) { rendered.push(it.label); it.status = S.DONE; if (it.file) { written.add(it.file.fsName); } }
+      }
+    }
+  };
+  const app = { project: { itemByID: () => comp, renderQueue: rq } };
+  const run = new Function('app', 'File', 'Folder', 'CompItem', 'RQItemStatus', 'GetSettingsFormat', '$', script + '\nreturn result;');
+  const result = run(app, File, Folder, CompItem, S, { STRING: 'STRING' }, { sleep() {} });
+  return { result, rendered, queue: items.map(it => ({ label: it.label, status: it.status, render: it._render })) };
+}
+
+describe('render queue with the user\'s items (show PwC, 02/12/2026)', () => {
+  const userQueue = [
+    { status: 'DONE', render: true },
+    { status: 'QUEUED', render: true },
+    { status: 'USER_STOPPED', render: true },
+    { status: 'QUEUED', render: false },
+    { status: 'ERR_STOPPED', render: false }
+  ];
+  for (const [tool, script] of [
+    ['render_audio', generateRenderAudio({ compId: 215, start: 0, end: 103.17, outputDir: '/tmp/x' })],
+    ['render_preview', generateRenderPreview({ compId: 215, start: 0, end: 2, outputDir: '/tmp/x' })]
+  ] as const) {
+    it(`${tool} leaves DONE and stopped items alone, renders only its own and marks the QUEUED ones again`, () => {
+      const r = runAgainstFakeQueue(script, userQueue);
+      assert.deepEqual(r.rendered, ['ours']);
+      assert.deepEqual(r.queue, [
+        { label: 'user1', status: 'DONE', render: true },
+        { label: 'user2', status: 'QUEUED', render: true },
+        { label: 'user3', status: 'USER_STOPPED', render: true },
+        { label: 'user4', status: 'QUEUED', render: false },
+        { label: 'user5', status: 'ERR_STOPPED', render: false }
+      ]);
+      assert.equal(r.result.userItemsThatWereMarked, 1);
+      assert.equal(r.result.userItemsMarkedAgain, 1);
+      assert.equal(r.result.userItemsLeftAsTheyWere, 3);
+      assert.deepEqual(r.result.restoreErrors, []);
+    });
+  }
+});
+
 describe('render_preview', () => {
   it('parses and needs a span', () => {
     parses(generateRenderPreview({ compName: 'A', start: 0, end: 2, resolution: 'half' }));

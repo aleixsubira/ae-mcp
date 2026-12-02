@@ -148,10 +148,13 @@ function generateQueueRenderBody(opts: {
 
   // Remember and unmark the user's marked items. Kept as object references:
   // our item goes at the end and is removed, so nothing else moves.
-  script += 'var __marked = [];\n';
+  // Only QUEUED items render, and AE refuses to set `render` on items that are
+  // DONE, stopped or rendering (show PwC, 02/12/2026): those stay as they are.
+  script += 'var __marked = [], __leftAlone = 0;\n';
   script += 'for (var __i = 1; __i <= rq.numItems; __i++) {\n';
   script += '  var __it = rq.item(__i);\n';
-  script += '  if (__it.render) { __marked.push(__it); }\n';
+  script += '  if (__it.status === RQItemStatus.QUEUED && __it.render) { __marked.push(__it); }\n';
+  script += '  else if (__it.status !== RQItemStatus.QUEUED) { __leftAlone++; }\n';
   script += '}\n';
   script += 'var __restored = 0, __restoreErrors = [];\n';
   script += 'var __rqi = null, __out = null, __status = "", __t0 = new Date().getTime(), __elapsed = 0;\n';
@@ -271,6 +274,7 @@ export function generateRenderAudio(params: {
     settingsLog: '__settingsLog',
     userItemsMarkedAgain: '__restored',
     userItemsThatWereMarked: '__marked.length',
+    userItemsLeftAsTheyWere: '__leftAlone',
     restoreErrors: '__restoreErrors'
   });
   return script;
@@ -322,6 +326,7 @@ export function generateRenderPreview(params: {
     settingsLog: '__settingsLog',
     userItemsMarkedAgain: '__restored',
     userItemsThatWereMarked: '__marked.length',
+    userItemsLeftAsTheyWere: '__leftAlone',
     restoreErrors: '__restoreErrors'
   });
   return script;
