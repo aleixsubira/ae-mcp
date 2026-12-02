@@ -242,6 +242,17 @@ function processCommandFile(file) {
     return 1;
   }
 
+  // Commands sent while After Effects renders have hung it (PwC show, 02/12/2026).
+  // Answer at once without running anything, so the render goes on and the
+  // server hears why.
+  var rendering = false;
+  try { rendering = app.project && app.project.renderQueue.rendering; } catch (eR) { rendering = false; }
+  if (rendering) {
+    writeErrorResponse(file, "After Effects is rendering. Nothing was done: send it again when the render finishes.");
+    markAsProcessed(file);
+    return 1;
+  }
+
   // Execute the script
   var result;
   try {

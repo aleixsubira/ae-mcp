@@ -160,6 +160,50 @@ export function generateCloseProject(params: { save?: boolean }): string {
 }
 
 /**
+ * reopen_project: open again, from disk, the .aep that is open now
+ * (02/12/2026, PwC show). After Effects 2027 leaves out of the audio render the
+ * sound layers that a script added, deleted, moved or re-sourced, until AE is
+ * restarted (expressions do get in). This is the cheaper thing to try first.
+ *
+ * Never saves: with unsaved changes it does nothing and says so, because a
+ * project that may have crashed must not be written from that session. Refuses
+ * while the render queue is rendering. The CEP panel is not touched by a
+ * project change, so the bridge keeps answering afterwards.
+ */
+export function generateReopenProject(): string {
+  let script = '';
+  script += generateProjectCheck();
+  script += 'if (!app.project.file) { throw new Error("The project has never been saved: there is nothing on disk to reopen."); }\n';
+  script += 'if (app.project.renderQueue.rendering) { throw new Error("The render queue is rendering. Nothing was done."); }\n';
+  script += 'if (typeof app.project.dirty !== "boolean") { throw new Error("This After Effects does not say whether there are unsaved changes (app.project.dirty). Nothing was done."); }\n';
+  script += 'if (app.project.dirty) { throw new Error("The project has unsaved changes. Nothing was done: save it (increment_and_save) or discard them by hand, then call again."); }\n';
+  script += 'var __file = new File(app.project.file.fsName);\n';
+  script += 'if (!__file.exists) { throw new Error("The project file is no longer on disk: " + __file.fsName); }\n';
+  script += 'var __t0 = new Date().getTime();\n';
+  // Missing-footage and similar dialogs would block the bridge until someone
+  // clicks them. Suppress them while opening and report the warnings instead.
+  script += 'var __suppressed = false;\n';
+  script += 'try { app.beginSuppressDialogs(); __suppressed = true; } catch (eSD) {}\n';
+  script += 'try {\n';
+  script += '  app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);\n';
+  script += '  var __opened = app.open(__file);\n';
+  script += '  if (!__opened) { throw new Error("After Effects did not open " + __file.fsName + ". No project may be open now: open it by hand."); }\n';
+  script += '} finally {\n';
+  script += '  if (__suppressed) { try { app.endSuppressDialogs(false); } catch (eED) {} }\n';
+  script += '}\n';
+  script += 'var __comps = 0;\n';
+  script += 'for (var __i = 1; __i <= app.project.numItems; __i++) { if (app.project.item(__i) instanceof CompItem) { __comps++; } }\n';
+  script += generateResultObject({
+    success: 'true',
+    path: 'app.project.file ? app.project.file.fsName : ""',
+    compositions: '__comps',
+    elapsedSeconds: '(new Date().getTime() - __t0) / 1000',
+    note: '"Reopened from disk. Nothing was saved."'
+  });
+  return script;
+}
+
+/**
  * Generate script to get project info
  */
 export function generateGetProjectInfo(): string {

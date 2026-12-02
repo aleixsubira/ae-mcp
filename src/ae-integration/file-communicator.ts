@@ -133,7 +133,9 @@ export class FileCommunicator {
   /**
    * Execute a script in After Effects and return the result
    */
-  async executeScript(script: string): Promise<MCPResponse> {
+  async executeScript(script: string, timeoutMs?: number): Promise<MCPResponse> {
+    // Renders and project opens can run for minutes; everything else keeps the default.
+    const commandTimeout = timeoutMs && timeoutMs > 0 ? timeoutMs : this.commandTimeout;
     if (!this.isConnected) {
       await this.connect();
     }
@@ -158,11 +160,11 @@ export class FileCommunicator {
 
         this.logger.error('Command timeout', { commandId });
         reject(new Error(
-          `Command timeout after ${this.commandTimeout}ms. ` +
+          `Command timeout after ${commandTimeout}ms. ` +
           'Make sure After Effects is running and the CEP extension is loaded. ' +
           'The extension panel should be visible in Window > Extensions > AE-MCP.'
         ));
-      }, this.commandTimeout);
+      }, commandTimeout);
 
       // Store pending command
       this.pendingCommands.set(commandId, {

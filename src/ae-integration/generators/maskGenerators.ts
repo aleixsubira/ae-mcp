@@ -265,6 +265,13 @@ export function generateSetKeyframes(params: {
   return wrapInUndoGroup(script, 'Set Keyframes');
 }
 
+/** A time in seconds from a number or a numeric string; null when absent or not a number. */
+export function toSeconds(v: unknown): number | null {
+  if (typeof v === 'number') { return isFinite(v) ? v : null; }
+  if (typeof v === 'string' && v.trim() !== '') { const n = Number(v); return isFinite(n) ? n : null; }
+  return null;
+}
+
 /**
  * add_layers: muchas capas de una vez, cada una con su fuente, tiempos, transformación,
  * modo, máscaras y claves. Para plantear una escena entera (el show de PwC, 27/11/2026:
@@ -278,9 +285,10 @@ export function generateAddLayers(params: {
     itemId?: number;
     itemName?: string;
     name: string;
-    start?: number;
-    inPoint?: number;
-    outPoint?: number;
+    startTime?: number | string;
+    start?: number | string;
+    inPoint?: number | string;
+    outPoint?: number | string;
     anchor?: [number, number];
     position?: [number, number];
     scale?: [number, number];
@@ -317,9 +325,15 @@ export function generateAddLayers(params: {
     script += '    var src = __item(' + id + ', ' + nm + '); if (!src) { throw new Error("no encuentro la fuente"); }\n';
     script += '    var layer = comp.layers.add(src);\n';
     script += '    layer.name = "' + escapeString(L.name) + '";\n';
-    if (typeof L.start === 'number') { script += '    layer.startTime = ' + L.start + ';\n'; }
-    if (typeof L.inPoint === 'number') { script += '    layer.inPoint = ' + L.inPoint + ';\n'; }
-    if (typeof L.outPoint === 'number') { script += '    layer.outPoint = ' + L.outPoint + ';\n'; }
+    // startTime is what modify_layer and every other tool call it, so that is what
+    // callers pass; only `start` was read and the time was dropped without a word
+    // (PwC show, 01/12 and 02/12/2026). Both names work, numbers or numeric strings.
+    const startTime = toSeconds(L.startTime !== undefined ? L.startTime : L.start);
+    const inPoint = toSeconds(L.inPoint);
+    const outPoint = toSeconds(L.outPoint);
+    if (startTime !== null) { script += '    layer.startTime = ' + startTime + ';\n'; }
+    if (inPoint !== null) { script += '    layer.inPoint = ' + inPoint + ';\n'; }
+    if (outPoint !== null) { script += '    layer.outPoint = ' + outPoint + ';\n'; }
     const tr = 'layer.property("ADBE Transform Group")';
     if (L.anchor) { script += '    ' + tr + '.property("ADBE Anchor Point").setValue([' + L.anchor[0] + ', ' + L.anchor[1] + ']);\n'; }
     if (L.position) { script += '    ' + tr + '.property("ADBE Position").setValue([' + L.position[0] + ', ' + L.position[1] + ']);\n'; }

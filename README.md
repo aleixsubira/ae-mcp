@@ -58,6 +58,27 @@ something else entirely. `4175f70` is the only one that could go almost as-is.
 from `origin`. `fork/main` was brought level with `upstream/main` on 24 Aug 2026,
 so a branch cut from it starts clean.
 
+## Render and reload from Claude (Dec 2026)
+
+Every time Claude changed sound layers, someone had to restart After Effects,
+press Start on the AE-MCP panel and export an AIFF by hand so Claude could hear
+the result. And to see movement, someone had to render a clip.
+
+| Type | Change |
+|------|--------|
+| ✨ New | **`render_audio`**: the audio of a comp to AIFF (48 kHz, 24 bit when AE takes it; the result says what it kept), with the work area or `start`/`end` in seconds, to `~/Desktop` by default |
+| ✨ New | **`render_preview`**: a stretch of a comp to an H.264 MP4 with audio, at the comp size (or `resolution` half/third/quarter). Through the AE render queue, not Media Encoder, which loses Trapcode Form |
+| ✨ New | **`reopen_project`**: open again from disk the `.aep` that is open. Never saves: with unsaved changes it does nothing and says so. The panel stays connected |
+| 📈 Better | Renders (`render_audio`, `render_preview`, `render_frame`, `render_frames`) check the free space of the output volume first and refuse below 10 GB (`AE_MCP_MIN_FREE_GB` changes it) |
+| 📈 Better | The panel answers "After Effects is rendering, nothing was done" instead of running a command mid-render, which hung AE. Needs the panel reloaded |
+| 🐛 Fix | `render_frame` reported "did not produce a file" on heavy comps when the PNG arrived half a second later. It now waits up to 30 s for a file whose size holds still |
+| 🐛 Fix | `add_layers` dropped the start time: it only read `start`, and callers pass `startTime` like in `modify_layer`. Both are read now, numbers or numeric strings |
+
+The two render tools share the same queue rules: if the queue is rendering they
+do nothing and say so; otherwise they unmark the items you had marked, add only
+their own item, render it, remove it and mark yours again exactly as they were.
+They never write over an existing file (a taken name gets `_2`, `_3`).
+
 ## What this fork adds (v1.4.0-ff, Aug 2026)
 
 Essential Graphics was unreachable, so a template's client-facing panel had to be
@@ -255,7 +276,7 @@ The Claude Code skill provides specialized knowledge about After Effects workflo
 ## Tool Categories
 
 ### Project & Composition
-`create_project` · `open_project` · `save_project` · `close_project` · `get_project_info` · `import_footage` · `create_composition` · `modify_composition` · `duplicate_composition` · `delete_composition` · `list_compositions` · `get_composition_info`
+`create_project` · `open_project` · `save_project` · `increment_and_save` · `reopen_project` · `close_project` · `get_project_info` · `import_footage` · `create_composition` · `modify_composition` · `duplicate_composition` · `delete_composition` · `list_compositions` · `get_composition_info` · `render_frame` · `render_frames` · `render_audio` · `render_preview`
 
 ### Layer Creation
 `add_solid_layer` · `add_text_layer` · `add_text_layer_advanced` · `add_shape_layer` · `add_null_layer` · `add_adjustment_layer` · `add_camera_layer` · `add_light_layer` · `add_av_layer` · `precompose_layers` · `modify_layer` · `delete_layer`

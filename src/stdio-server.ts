@@ -20,6 +20,9 @@ import { FileCommunicator } from './ae-integration/file-communicator.js';
 import * as generators from './ae-integration/scriptGenerator.js';
 import { createErrorResponse } from './ae-integration/errorHandler.js';
 import { Logger } from './types/mcpTypes.js';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 
 // Create logger
 const logger: Logger = {
@@ -29,8 +32,29 @@ const logger: Logger = {
   error: (msg, meta) => console.error(`[ERROR] ${msg}`, meta ? JSON.stringify(meta) : '')
 };
 
+interface ToolDef {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  generator: (params: any) => string;
+  /** Milliseconds to wait for After Effects; the communicator default (60 s) otherwise. */
+  timeoutMs?: number;
+}
+
+// Tools that write a render to disk: the free space on the output volume is
+// checked before anything is sent to After Effects (02/12/2026).
+const DISK_CHECKED_TOOLS: Record<string, string> = {
+  render_audio: '~/Desktop',
+  render_preview: '~/Desktop',
+  render_frame: '~/Desktop/ae_probe',
+  render_frames: '~/Desktop'
+};
+
+/** Below this many GB free on the output volume, renders are refused. AE_MCP_MIN_FREE_GB overrides it. */
+const DEFAULT_MIN_FREE_GB = 10;
+
 // Tool definitions
-const TOOLS = [
+const TOOLS: ToolDef[] = [
   // ============================================
   // PROJECT TOOLS
   // ============================================
@@ -75,6 +99,49 @@ const TOOLS = [
       'for routine checkpoints: it can never overwrite the last known-good state.',
     inputSchema: { type: 'object', properties: {} },
     generator: generators.generateIncrementAndSave
+  },
+  {
+    name: 'reopen_project',
+    description: 'Open again, from disk, the .aep that is open now. Never saves: if there are unsaved changes it does nothing and says so (save with increment_and_save first, then call it on the new file). Refuses while the render queue is rendering. Missing-footage dialogs are suppressed. The AE-MCP panel stays connected. Use it after adding, deleting, moving or re-sourcing sound layers by script, which After Effects 2027 leaves out of the audio render until the project is reloaded.',
+    inputSchema: { type: 'object', properties: {} },
+    generator: generators.generateReopenProject,
+    timeoutMs: 10 * 60 * 1000
+  },
+  {
+    name: 'render_audio',
+    description: 'Render the audio of a composition to an AIFF file (48 kHz, 24 bit when After Effects takes it; the result says what it kept) through the AE render queue, without disturbing the user\'s queue: if the queue is rendering it does nothing and says so; otherwise it unmarks the user\'s marked items, adds and renders only its own item, removes it and marks the user\'s items again as they were. Never writes over an existing file (a taken name gets _2, _3). Refuses when the output volume is low on space. Returns the path, the duration and how long it took. Note: sound layers added, deleted, moved or re-sourced by script may not be heard until reopen_project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number', description: 'Composition ID' },
+        compName: { type: 'string', description: 'Composition name' },
+        start: { type: 'number', description: 'From (seconds from the comp start). With end; without both, the work area' },
+        end: { type: 'number', description: 'To (seconds from the comp start)' },
+        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop)' },
+        fileName: { type: 'string', description: 'File name without extension (default <comp>_audio_<date-time>)' }
+      }
+    },
+    generator: generators.generateRenderAudio,
+    timeoutMs: 15 * 60 * 1000
+  },
+  {
+    name: 'render_preview',
+    description: 'Render a short stretch of a composition to an H.264 MP4 with audio, at the comp size, through the AE render queue (not Media Encoder, which loses Trapcode Form), so Claude can watch and show movement. Same queue rules as render_audio: does nothing while the queue is rendering, leaves the user\'s queue as it was, never writes over a file, refuses when the output volume is low on space. resolution half/third/quarter renders faster and smaller. Returns the path, the size, the duration and how long it took.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        compId: { type: 'number', description: 'Composition ID' },
+        compName: { type: 'string', description: 'Composition name' },
+        start: { type: 'number', description: 'From (seconds from the comp start)' },
+        end: { type: 'number', description: 'To (seconds from the comp start)' },
+        outputDir: { type: 'string', description: 'Output folder (default ~/Desktop)' },
+        fileName: { type: 'string', description: 'File name without extension (default <comp>_preview_<date-time>)' },
+        resolution: { type: 'string', enum: ['full', 'half', 'third', 'quarter'], description: 'Render resolution (default full)' }
+      },
+      required: ['start', 'end']
+    },
+    generator: generators.generateRenderPreview,
+    timeoutMs: 30 * 60 * 1000
   },
   {
     name: 'close_project',
@@ -627,7 +694,21 @@ const TOOLS = [
       properties: {
         compId: { type: 'number' },
         compName: { type: 'string' },
-        layers: { type: 'array', items: { type: 'object' } }
+        layers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              itemId: { type: 'number', description: 'Source project item ID' },
+              itemName: { type: 'string', description: 'Source project item name' },
+              name: { type: 'string' },
+              startTime: { type: 'number', description: 'Layer start time in seconds (start is accepted too)' },
+              inPoint: { type: 'number' },
+              outPoint: { type: 'number' }
+            },
+            required: ['name']
+          }
+        }
       },
       required: ['layers']
     },
@@ -1799,8 +1880,47 @@ const TOOLS = [
   }
 ];
 
+interface DiskCheck {
+  ok: boolean;
+  path: string;
+  freeGB: number | null;
+  minFreeGB: number;
+  message: string;
+}
+
+/**
+ * Free space on the volume that holds `dir` (or its nearest existing parent,
+ * since the output folder may not exist yet). When the space cannot be read the
+ * render is allowed and the result says so: a broken check must not block work.
+ */
+function checkFreeSpace(dir: string): DiskCheck {
+  const envMin = Number(process.env.AE_MCP_MIN_FREE_GB);
+  const minFreeGB = isFinite(envMin) && envMin > 0 ? envMin : DEFAULT_MIN_FREE_GB;
+  let p = dir.trim();
+  if (p === '~' || p.indexOf('~/') === 0) {
+    p = path.join(os.homedir(), p.substring(1));
+  }
+  p = path.resolve(p);
+  while (!fs.existsSync(p) && path.dirname(p) !== p) {
+    p = path.dirname(p);
+  }
+  try {
+    const st = fs.statfsSync(p);
+    const freeGB = Math.round((st.bavail * st.bsize) / 1e9 * 10) / 10;
+    if (freeGB < minFreeGB) {
+      return {
+        ok: false, path: p, freeGB, minFreeGB,
+        message: `Only ${freeGB} GB free on the volume of ${p} (minimum ${minFreeGB} GB). Nothing was rendered: free some space first.`
+      };
+    }
+    return { ok: true, path: p, freeGB, minFreeGB, message: '' };
+  } catch (error) {
+    return { ok: true, path: p, freeGB: null, minFreeGB, message: `Free space could not be read: ${error}` };
+  }
+}
+
 // Create tool lookup map
-const toolMap = new Map<string, typeof TOOLS[0]>();
+const toolMap = new Map<string, ToolDef>();
 TOOLS.forEach(tool => toolMap.set(tool.name, tool));
 
 // Create communicator
@@ -1853,8 +1973,26 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // Generate the script
     const script = tool.generator(args as any || {});
 
+    // Renders: refuse before touching After Effects when the disk is nearly full.
+    let disk: DiskCheck | null = null;
+    if (DISK_CHECKED_TOOLS[name] !== undefined) {
+      const outDir = typeof (args as any)?.outputDir === 'string' && (args as any).outputDir.trim()
+        ? (args as any).outputDir
+        : DISK_CHECKED_TOOLS[name];
+      disk = checkFreeSpace(outDir);
+      if (!disk.ok) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: disk.message, disk }) }],
+          isError: true
+        };
+      }
+    }
+
     // Execute in After Effects
-    const result = await communicator.executeScript(script);
+    const result = await communicator.executeScript(script, tool.timeoutMs);
+    if (disk && result && typeof result === 'object') {
+      (result as any).disk = { freeGB: disk.freeGB, minFreeGB: disk.minFreeGB, volumeOf: disk.path };
+    }
 
     return {
       content: [

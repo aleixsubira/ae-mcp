@@ -307,12 +307,22 @@ export function generateRenderFrame(params: {
   script += '}\n';
   // File.exists caches, and on a fresh write it can answer false while the frame
   // is already on disk. Re-instantiate the File before believing the answer, and
-  // give the write a moment: reporting a good render as a failure is worse than
-  // waiting 200 ms.
+  // give the write time: reporting a good render as a failure is worse than
+  // waiting. On heavy comps (PwC show, 02/12/2026: SECUENCIA and RECETA_P1) the
+  // PNG landed about half a second after the old 200 ms limit, so wait up to
+  // 30 s for the file to exist AND for its size to hold still between two reads.
   script += 'var check = new File(outFile.fsName);\n';
-  script += 'for (var w = 0; w < 10 && !check.exists; w++) { $.sleep(20); check = new File(outFile.fsName); }\n';
-  script += 'if (!check.exists) {\n';
-  script += '  throw new Error("Frame render did not produce a file: " + outFile.fsName);\n';
+  script += 'var lastSize = -1, stable = false, waited = 0;\n';
+  script += 'while (waited < 30000) {\n';
+  script += '  check = new File(outFile.fsName);\n';
+  script += '  if (check.exists && check.length > 0) {\n';
+  script += '    if (check.length === lastSize) { stable = true; break; }\n';
+  script += '    lastSize = check.length;\n';
+  script += '  }\n';
+  script += '  $.sleep(100); waited += 100;\n';
+  script += '}\n';
+  script += 'if (!stable) {\n';
+  script += '  throw new Error("Frame render did not produce a complete file after " + (waited / 1000) + " s: " + outFile.fsName);\n';
   script += '}\n';
 
   script += generateResultObject({

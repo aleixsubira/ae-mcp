@@ -10,11 +10,18 @@ export {
   generateOpenProject,
   generateSaveProject,
   generateIncrementAndSave,
+  generateReopenProject,
   generateCloseProject,
   generateGetProjectInfo,
   generateImportFootage,
   generateListProjectItems
 } from './generators/projectGenerators.js';
+
+// Render through AE's own render queue, without disturbing the user's queue
+export {
+  generateRenderAudio,
+  generateRenderPreview
+} from './generators/renderQueueGenerators.js';
 
 // Composition generators
 export {

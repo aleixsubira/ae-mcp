@@ -130,6 +130,21 @@ exactly there.
   with a render before believing the flag.
 - **Cmd+Z reverts MCP changes.** Checkpoint often; verify a name before
   operating on something by index.
+- **The audio render ignores sound-layer changes made through the MCP**
+  (AE 2027, PwC show, Dec 2026): layers added, deleted, moved or with their
+  footage changed by the connector are not in the rendered audio until AE is
+  restarted. Expression changes do get in. Do not trust a `render_audio` made
+  right after such a change: see the `reopen_project` measurement in the
+  README.
+- **Turning off the eye of an audio-only layer does not silence it.** The
+  video switch does nothing on a layer with no video; mute it with the audio
+  switch (`audioEnabled`).
+- **Media Encoder loses Trapcode Form** in the PwC project, and comes out at
+  1500 x 562 if the Output Module is not on Match Source. Render previews
+  with `render_preview`, which uses AE's own render queue.
+- **Sending commands while AE renders hangs it.** Do not call any ae-mcp tool
+  while the user is rendering. The panel now refuses commands mid-render, but
+  only once it has been reloaded with that change.
 
 ## MCP status
 
