@@ -133,9 +133,11 @@ exactly there.
 - **The audio render ignores sound-layer changes made through the MCP**
   (AE 2027, PwC show, Dec 2026): layers added, deleted, moved or with their
   footage changed by the connector are not in the rendered audio until AE is
-  restarted. Expression changes do get in. Do not trust a `render_audio` made
-  right after such a change: see the `reopen_project` measurement in the
-  README.
+  restarted. Expression changes do get in. Measured 02/12/2026: the render
+  either fails with "Error Code: 3" or leaves out layers that are in the comp.
+  `reopen_project` fixes it (2 of 2), so no restart is needed: after such a
+  change, `increment_and_save`, `reopen_project`, then `render_audio`. Any
+  render leaves the project dirty, so save before reopening.
 - **Turning off the eye of an audio-only layer does not silence it.** The
   video switch does nothing on a layer with no video; mute it with the audio
   switch (`audioEnabled`).
@@ -194,7 +196,9 @@ current time cursor; the safety classifier can block `delete_composition`.
   on its own. It also watches the legacy `~/Documents/ae-mcp-commands`.
 - **After changing the server**: rebuild, then fully quit the Claude app
   (Cmd+Q) and reopen: the node process is its child and toggling the
-  connector may not kill it. After changing `cep-extension/`, close and
+  connector may not kill it. Confirmed 02/12/2026: after Reconnect in `/mcp`
+  the session had two ae-mcp processes; the new tools went to the new one and
+  the existing tools kept going to the old one, with the old code. After changing `cep-extension/`, close and
   reopen the AE panel instead (or restart AE). Quitting Claude does not
   disturb an open After Effects session or its unsaved changes.
 - **The device_bash FUSE mount can create files but not delete them.**

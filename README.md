@@ -79,6 +79,27 @@ do nothing and say so; otherwise they unmark the items you had marked, add only
 their own item, render it, remove it and mark yours again exactly as they were.
 They never write over an existing file (a taken name gets `_2`, `_3`).
 
+**Does `reopen_project` replace restarting AE? Yes, in the test of 2 Dec 2026.**
+Throwaway project, two 6 s noise sources A and B (cross-correlation 0.008 between
+them), every AIFF compared with both sources by cross-correlation:
+
+| Step | Audio render |
+|------|--------------|
+| 1. A at 0 s | A at +0.000 s (1.00) ✅ |
+| 2. Layer re-sourced to B and moved to 0.5 s by script, before and after saving | AE fails: *An unexpected error occurred while exporting a composition. Error Code: 3* ❌ |
+| 3. `reopen_project` | B at +0.500 s (1.00) ✅ |
+| 4. Three A layers added by script (at 0, 2 and 4 s) | all there ✅ |
+| 5. Then B moved to 1 s by script | B at +1.000 s, but the three new A layers are missing although they are in the comp ❌ |
+| 6. `reopen_project` | A at 0, 2 and 4 s and B at 1 s ✅ |
+
+So after changing sound layers by script: `increment_and_save`, then
+`reopen_project`, then `render_audio`. Any render leaves the project with unsaved
+changes (adding and removing the queue item counts), so save before reopening.
+AIFF comes out at 48 kHz and 16 bit: AE did not take 24 bit for AIFF.
+`render_preview` gave an H.264 MP4 at the comp size with AAC 48 kHz stereo audio.
+What was not tested: a queue that already had marked items, and the panel
+refusing commands mid-render.
+
 ## What this fork adds (v1.4.0-ff, Aug 2026)
 
 Essential Graphics was unreachable, so a template's client-facing panel had to be
